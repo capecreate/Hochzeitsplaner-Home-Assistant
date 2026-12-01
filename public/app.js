@@ -1,0 +1,831 @@
+import { createSeating } from './seating.js';
+import { validAssignments } from './seating-model.mjs';
+import { prepareGuests, readGuestFile } from './guest-import.mjs';
+import { createBudget } from './budget.js';
+import { invoiceBalance } from './budget-model.mjs';
+import { cardFields, cardText } from './cards.mjs';
+import { invitationFields, makeTemplate, posterFields, profileFields, sectionFields, templateFormats, templateStyles } from './design-templates.mjs';
+import { alignElement, emblemOverlapsContent, layerIndex, transformElement } from './design-editor.mjs';
+import { applyWeddingStyle, defaultStyle, emblemMarkup, emblemPositions, emblems, fonts } from './wedding-style.mjs';
+import { archiveZip, documentBytes } from './archive.mjs';
+import { confirmedMenus, filterGuests } from './guest-responses.mjs';
+import { addSuggestions, availableSuggestions } from './checklist.mjs';
+import { createWeddingDay, emptyWeddingDay } from './wedding-day.mjs';
+import { createSchedule } from './schedule.mjs';
+import { createEventPrep } from './event-prep.mjs';
+import { createGuestLinks } from './guest-links.mjs';
+import { localId as uid } from './local-id.mjs';
+
+const main = document.querySelector('#main');
+const dialog = document.querySelector('#dialog');
+const status = document.querySelector('#status');
+const navToggle = document.querySelector('.nav-toggle');
+const sidebar = document.querySelector('.sidebar');
+const skipLink = document.querySelector('.skip-link');
+const pages = { overview: 'Übersicht', guests: 'Gäste', seating: 'Sitzplanung', schedule: 'Tagesablauf', 'wedding-day': 'Hochzeitstag', contacts: 'Kontaktblatt', setup: 'Deko & Aufbau', tasks: 'Checkliste', documents: 'Dokumente', budget: 'Angebote & Budget', designs: 'Gestaltung', settings: 'Einstellungen' };
+const groups = { day: 'Tagesgast', evening: 'Abendgast' };
+const responses = { pending: 'Offen', yes: 'Zugesagt', no: 'Abgesagt' };
+const formats = { a5: 'A5', a4: 'A4', a1: 'A1', card: 'Tischkarte (85 × 55 mm)', section: 'Sektionsschild (A4 quer)', poster: 'A1-Platzübersicht', menu: 'Menükarte (A5)' };
+const printSizes = { a5: '148mm 210mm', a4: '210mm 297mm', a1: '594mm 841mm', card: '85mm 55mm', section: '297mm 210mm', menu: '148mm 210mm' };
+const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const api = (path, options) => fetch(new URL('./api/' + path, import.meta.url), options);
+const todayFormat = value => value ? new Date(value + 'T12:00:00').toLocaleDateString('de-AT') : '';
+const button = (label, action, css = '') => '<button type="button" class="' + css + '" data-action="' + action + '">' + label + '</button>';
+const input = (label, name, value = '', type = 'text', attrs = '') => '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + html(value) + '" ' + attrs + '></label>';
+const select = (label, name, entries, value) => '<label>' + label + '<select name="' + name + '">' +
+  Object.entries(entries).map(([key, text]) => '<option value="' + html(key) + '"' + (key === value ? ' selected' : '') + '>' + html(text) + '</option>').join('') + '</select></label>';
+const intro = (title, description) => '<div class="intro"><h1>' + title + '</h1><p class="muted">' + description + '</p></div>';
+let state;
+let draft;
+let selected;
+let filter = '';
+let group = '';
+let noticeTimer;
+let saving = false;
+let demo = false;
+let realState;
+let changingMode = false;
+let responseFilter = '';
+let galleryFormat = 'a5';
+const undoStack = [];
+let pointerEdit;
+let fieldEdit;
+const seating = createSeating({ getState: () => state, html, button, input, select, intro, modal, save, update, render, print: printSheet, board });
+const budget = createBudget({ getState: () => state, html, button, input, select, intro, modal, save, update, render, todayFormat });
+const schedule = createSchedule({ getState: () => state, html, button, input, intro, modal, save, update, remove, print: printSheet, todayFormat });
+const weddingDay = createWeddingDay({ getState: () => state, html, button, input, select, intro, modal, save, print: printSheet, todayFormat });
+const prep = createEventPrep({ getState: () => state, html, button, input, intro, modal, save, update, remove, print: printSheet, todayFormat, render });
+const guestLinks = createGuestLinks({ getState: () => state, html, button, input, modal, save, uid,
+  request: () => api('guest-link', { method: 'POST', headers: { 'X-Wedding-Request': '1' } }) });
+
+function reconcileSeating(next) {
+  for (const plan of next.seating) plan.assignments = validAssignments(plan, next.guests);
+}
+
+function notice(message) {
+  status.textContent = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { status.textContent = ''; }, 6500);
+}
+
+async function save(change, message = 'Gespeichert.') {
+  if (saving || changingMode) throw new Error('Ein Vorgang läuft bereits.');
+  saving = true;
+  try {
+    const candidate = structuredClone(state);
+    change(candidate);
+    if (demo) {
+      state = candidate;
+      notice('Im Muster geändert.');
+      return;
+    }
+    const response = await api('state', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Wedding-Request': '1' }, body: JSON.stringify(candidate),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || (response.status === 413 ? 'Der lokale Speicher ist zu groß. Entferne nicht benötigte Dateien.' : 'Speichern fehlgeschlagen.'));
+    }
+    state = await response.json();
+    notice(message);
+  } finally { saving = false; }
+}
+
+function modal(title, fields, submit, label = 'Speichern') {
+  dialog.innerHTML = '<form class="stack"><h2 id="dialog-title">' + html(title) + '</h2>' + fields +
+    '<p class="muted" role="alert"></p><div class="actions"><button class="primary">' + label +
+    '</button><button type="button" data-action="close">Abbrechen</button></div></form>';
+  dialog.querySelector('form').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitButton = form.querySelector('button.primary');
+    submitButton.disabled = true;
+    try {
+      const afterClose = await submit(new FormData(form));
+      dialog.close();
+      render();
+      if (typeof afterClose === 'function') afterClose();
+    }
+    catch (error) { form.querySelector('[role=alert]').textContent = error.message; }
+    finally { submitButton.disabled = false; }
+  };
+  dialog.showModal();
+}
+
+function update(list, item) {
+  const index = list.findIndex(entry => entry.id === item.id);
+  if (index < 0) list.push(item);
+  else list[index] = item;
+}
+
+function remove(key, id, label) {
+  modal('Eintrag löschen', '<p>' + html(label) + ' wird entfernt.</p>', () => save(next => {
+    next[key] = next[key].filter(entry => entry.id !== id);
+    if (key === 'guests') {
+      reconcileSeating(next);
+      next.guestPortal.invitations = next.guestPortal.invitations.filter(invitation => !invitation.guests.includes(id));
+    }
+    if (key === 'designs') {
+      for (const item of next.setup) item.designs = item.designs.filter(design => design !== id);
+    }
+    if (key === 'documents') {
+      next.tasks.forEach(task => { task.documents = task.documents.filter(doc => doc !== id); });
+      for (const entry of [...next.budget.offers, ...next.budget.invoices]) {
+        if (entry.document === id) entry.document = '';
+      }
+    }
+  }, 'Gelöscht.'), 'Löschen');
+}
+
+function overview() {
+  const p = state.profile;
+  const open = state.tasks.filter(t => !t.done);
+  const bills = state.budget.invoices.filter(i => i.due && invoiceBalance(i, state.budget.payments) > 0)
+    .map(i => ({ title: i.title, due: i.due, link: '#budget' }));
+  const due = [...open.filter(t => t.due).map(t => ({ ...t, link: '#tasks' })), ...bills]
+    .sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4);
+  const day = state.guests.filter(g => g.group === 'day').length;
+  return '<section class="hero"><div><p class="date">Hochzeit · ' + html(p.date ? todayFormat(p.date) : p.year) +
+    '</p><h1>' + html(p.names) + '</h1><p>' + html(p.venue) +
+    '</p><a class="button primary" href="#tasks">Checkliste öffnen</a></div></section>' +
+    '<div class="stats">' + [['Tagesgäste', day], ['Abendgäste', state.guests.length - day], ['Offene Aufgaben', open.length]]
+      .map(([label, count]) => '<div class="card stat"><span class="muted">' + label + '</span><strong>' + count + '</strong></div>').join('') +
+    '</div><div class="panels"><section class="card"><div class="bar"><h2>Nächste Fristen</h2><a href="#tasks">Checkliste</a></div>' +
+    (due.length ? due.map(t => '<div class="row"><div><a href="' + t.link + '">' + html(t.title) + '</a></div><span class="pill">' + todayFormat(t.due) + '</span></div>').join('') :
+      '<p class="muted">Noch keine offenen Aufgaben oder Rechnungen mit Fälligkeit.</p>') +
+    '</section><section class="card stack"><h2>Gestaltung</h2><p class="muted">Einladungen, Tischkarten und Schilder entwerfen.</p>' +
+    '<div><a class="button" href="#designs">Zum Designstudio <span aria-hidden="true">→</span></a></div></section></div>';
+}
+
+function guestRows() {
+  const list = filterGuests(state.guests, filter, group, responseFilter);
+  return list.length ? list.map(g => '<div class="row"><div><strong>' + html(g.name) +
+    '</strong>' + (g.household ? '<small class="muted">' + html(g.household) + '</small>' : '') + '</div><span class="pill ' + g.group + '">' +
+    groups[g.group] + '</span><span class="pill">' + responses[g.rsvp ?? 'pending'] + '</span>' +
+    (g.menu ? '<span class="pill">' + html(g.menu) + '</span>' : '') + button('Bearbeiten', 'guest:' + g.id) +
+    button('Löschen', 'del-guest:' + g.id) + '</div>').join('') :
+    '<p class="muted">' + (state.guests.length ? 'Keine passenden Gäste gefunden.' : 'Noch keine Gäste erfasst.') + '</p>';
+}
+
+function guests() {
+  const counts = Object.keys(responses).map(key => {
+    const count = state.guests.filter(guest => (guest.rsvp ?? 'pending') === key).length;
+    return '<span class="pill">' + responses[key] + ' · ' + count + '</span>';
+  }).join('');
+  return intro('Gäste', 'Tagesgäste, Abendgäste und gemeinsame Haushalte im Überblick.') +
+    '<section class="card"><div class="bar">' +
+    input('Name oder Haushalt suchen', 'guest-search', filter, 'search') +
+    select('Alle oder nach Gruppe filtern', 'guest-group', { '': 'Alle Gäste', ...groups }, group) +
+    select('Rückmeldung filtern', 'guest-response', { '': 'Alle Rückmeldungen', ...responses }, responseFilter) +
+    '<div class="actions">' + (demo ? '' : button('Liste aktualisieren', 'guests-refresh')) + button('Excel importieren', 'guest-import') +
+    button('Gast hinzufügen', 'guest', 'primary') + '</div></div>' +
+    '<p class="muted import-hint">(Erste Zeile: Name | Gruppe | Haushalt. Gruppe: Tagesgast oder Abendgast. Haushalt optional.)</p>' +
+    '<div class="bar"><div class="actions" aria-label="Rückmeldungen">' + counts + '</div>' +
+    (state.guests.some(guest => guest.rsvp === 'yes') ? button('Menüübersicht', 'guest-menu-summary') : '') + '</div>' +
+    '<div id="guest-rows">' + guestRows() + '</div></section>' + (demo ? '' : guestLinks.view());
+}
+
+function importGuests() {
+  modal('Excel-Datei importieren',
+    '<p class="muted">(Erste Zeile im ersten Blatt: Name | Gruppe | Haushalt. Pro Zeile eine Person. Gruppe: Tagesgast oder Abendgast. Haushalt optional.)</p>' +
+    '<label>Excel (.xlsx) oder CSV UTF-8<input name="guest-file" type="file" accept=".xlsx,.csv" required></label>' +
+    '<div>' + button('CSV-Vorlage herunterladen', 'guest-template') + '</div>',
+    async form => {
+      const rows = await readGuestFile(form.get('guest-file'));
+      const result = prepareGuests(rows, state.guests);
+      if (result.errors.length) throw new Error('Bitte korrigiere diese Zeilen: ' + result.errors.slice(0, 15).join(', ') +
+        (result.errors.length > 15 ? ' …' : '') + '. Name und gültige Gruppe sind Pflicht.');
+      if (!result.guests.length) throw new Error(result.skipped ? 'Alle Gäste sind bereits in der Liste.' : 'Die Datei enthält keine Gäste.');
+      return () => modal('Import prüfen', '<p>' + result.guests.length + ' neue Gäste · ' + result.skipped +
+        ' Duplikate übersprungen (gleicher Name und Haushalt).</p><ul class="import-preview">' +
+        result.guests.map(g => '<li>' + html(g.name) + ' · ' + groups[g.group] +
+          (g.household ? ' · ' + html(g.household) : '') + '</li>').join('') + '</ul>',
+      () => save(next => {
+        const fresh = prepareGuests(rows, next.guests).guests;
+        if (next.guests.length + fresh.length > 2000) throw new Error('Die Gästeliste darf höchstens 2.000 Einträge enthalten.');
+        next.guests.push(...fresh.map(g => ({ ...g, id: uid() })));
+        group = '';
+        filter = '';
+        responseFilter = '';
+      }, 'Gäste importiert.'), 'Gäste importieren');
+    }, 'Vorschau anzeigen');
+}
+
+function guestForm(g = { id: uid(), name: '', household: '', group: 'day' }) {
+  const households = [...new Set(state.guests.map(entry => entry.household).filter(Boolean))].sort();
+  modal(g.name ? 'Gast bearbeiten' : 'Gast hinzufügen',
+    input('Vollständiger Name', 'name', g.name, 'text', 'required maxlength="160"') +
+    input('Haushalt (optional)', 'household', g.household, 'text', 'maxlength="160" list="households"') +
+    '<datalist id="households">' + households.map(name => '<option value="' + html(name) + '"></option>').join('') + '</datalist>' +
+    select('Gästegruppe', 'group', groups, g.group) +
+    select('Rückmeldung', 'rsvp', responses, g.rsvp ?? 'pending') +
+    input('Menüwunsch (optional)', 'menu', g.menu, 'text', 'maxlength="160" placeholder="z. B. vegetarisch"') +
+    (state.seating.some(plan => plan.assignments.some(entry => entry.guest === g.id)) ?
+      '<p class="muted">Ein Wechsel der Gästegruppe entfernt die bisherigen Sitzzuweisungen dieser Person.</p>' : ''),
+    form => save(next => {
+      update(next.guests, { ...g, name: form.get('name').trim(), household: form.get('household').trim(), group: form.get('group'),
+        rsvp: form.get('rsvp'), menu: form.get('menu').trim() });
+      if (form.get('group') !== g.group) reconcileSeating(next);
+    }));
+}
+
+function tasks() {
+  const categories = [...new Set(state.tasks.map(t => t.category))];
+  return intro('Checkliste', 'Aufgaben abhaken, Fristen festlegen und Unterlagen zuordnen.') +
+    '<div class="bar"><p>' + state.tasks.filter(t => t.done).length + ' von ' + state.tasks.length + ' erledigt</p>' +
+    '<div class="actions">' + button('Vorschläge auswählen', 'task-suggestions') +
+    button('Aufgabe hinzufügen', 'task', 'primary') + '</div></div><div class="stack">' +
+    categories.map(category => '<section class="card"><div class="bar"><h2>' + html(category) + '</h2></div>' +
+      state.tasks.filter(t => t.category === category).map(t => '<div class="row"><div><label class="check' + (t.done ? ' done' : '') +
+        '"><input type="checkbox" data-task="' + t.id + '"' + (t.done ? ' checked' : '') + '><strong>' + html(t.title) +
+        '</strong></label><small class="muted">' + [todayFormat(t.due), html(t.owner)].filter(Boolean).join(' · ') + '</small>' +
+        (t.documents.length ? '<div class="actions">' + t.documents.map(id => button(html(state.documents.find(d => d.id === id).name), 'download:' + id)).join('') + '</div>' : '') +
+        '</div>' + button('Bearbeiten', 'task:' + t.id) + button('Löschen', 'del-task:' + t.id) + '</div>').join('') +
+      '</section>').join('') + '</div>';
+}
+
+function taskForm(t = { id: uid(), title: '', category: 'Grundplanung', due: '', owner: '', done: false, documents: [] }) {
+  const files = state.documents.map(d => '<label class="check"><input type="checkbox" name="files" value="' +
+    d.id + '"' + (t.documents.includes(d.id) ? ' checked' : '') + '>' + html(d.name) + '</label>').join('');
+  modal(t.title ? 'Aufgabe bearbeiten' : 'Aufgabe hinzufügen',
+    input('Aufgabe', 'title', t.title, 'text', 'required maxlength="240"') +
+    input('Kategorie', 'category', t.category, 'text', 'required maxlength="100"') +
+    input('Fälligkeit', 'due', t.due, 'date') + input('Zuständig', 'owner', t.owner, 'text', 'maxlength="160"') +
+    '<fieldset><legend>Dokumente verknüpfen</legend>' + (files || '<p class="muted">Noch keine Dokumente in der Ablage.</p>') + '</fieldset>',
+    form => save(next => update(next.tasks, { ...t, title: form.get('title').trim(), category: form.get('category').trim(),
+      due: form.get('due'), owner: form.get('owner').trim(), documents: form.getAll('files') })));
+}
+
+function taskSuggestions() {
+  const list = availableSuggestions(state.tasks);
+  if (!list.length) { notice('Alle Vorschläge sind bereits in der Checkliste enthalten.'); return; }
+  modal('Aufgabenvorschläge', '<p class="muted">Wähle passende Aufgaben aus. Bestehende Einträge bleiben unverändert.</p>' +
+    '<fieldset><legend>Vorschläge</legend>' + list.map(([key, category, title]) =>
+      '<label class="check"><input type="checkbox" name="suggestions" value="' + key + '"><span>' + html(title) +
+      '<small class="muted">' + html(category) + '</small></span></label>').join('') + '</fieldset>',
+    form => {
+      const selected = form.getAll('suggestions');
+      if (!selected.length) throw new Error('Wähle mindestens eine Aufgabe aus.');
+      return save(next => { next.tasks.push(...addSuggestions(next.tasks, selected, uid)); }, 'Aufgaben übernommen.');
+    }, 'Auswahl übernehmen');
+}
+
+function documents() {
+  return intro('Dokumente', 'Angebote, Verträge, Rechnungen und fertige Entwürfe lokal ablegen.') +
+    '<section class="card"><div class="bar"><h2>Ablage</h2>' + button('Dokument hinzufügen', 'upload', 'primary') + '</div>' +
+    (state.documents.length ? state.documents.map(d => '<div class="row"><div><strong>' + html(d.name) + '</strong></div>' +
+      button('Herunterladen', 'download:' + d.id) + button('Löschen', 'del-doc:' + d.id) + '</div>').join('') : '<p class="muted">Noch keine Dokumente abgelegt.</p>') + '</section>';
+}
+
+function readData(file, max) {
+  if (!file?.size || file.size > max) throw new Error('Wähle eine nicht leere Datei bis ' + (max / 1024 / 1024) + ' MB.');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Datei konnte nicht gelesen werden.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function openDraft(model) {
+  draft = model;
+  selected = null;
+  undoStack.length = 0;
+  fieldEdit = null;
+  render();
+}
+
+function remember() {
+  undoStack.push({ draft: structuredClone(draft), selected });
+  if (undoStack.length > 30) undoStack.shift();
+  const undo = main.querySelector('[data-action="undo-design"]');
+  if (undo) undo.disabled = false;
+}
+
+function rememberField(field) {
+  if (fieldEdit === field) return;
+  remember();
+  fieldEdit = field;
+}
+
+function changeLayer(direction) {
+  const indices = layerIndex(draft.elements, selected, direction);
+  if (!indices) return;
+  remember();
+  const [from, to] = indices;
+  const [element] = draft.elements.splice(from, 1);
+  draft.elements.splice(to, 0, element);
+  render();
+}
+
+function newElement(kind, content) {
+  return { id: uid(), kind, content, x: 15, y: 13, w: 70, h: 20, color: '#3e593f', size: 24 };
+}
+
+function exampleFields(format) {
+  if (format === 'card') return cardFields;
+  if (format === 'section') return sectionFields;
+  if (format === 'poster') return posterFields;
+  return profileFields(state.profile);
+}
+
+function board(model, interactive, fields = exampleFields(model.format)) {
+  const card = model.format === 'card';
+  const layout = card ? ' card-board' : model.format === 'section' ? ' section-board' : model.format === 'poster' ? ' poster-board' : '';
+  const font = model.font ?? state.weddingStyle.font;
+  return '<div class="board' + layout + ' font-' + font + '" style="background:' + model.background + '">' + model.elements.map(e => {
+    const tag = interactive ? 'button' : 'div';
+    const text = e.kind === 'text' ? cardText(e.content, fields) : e.content;
+    const attrs = interactive ? ' type="button" data-action="element:' + e.id + '" aria-pressed="' +
+      (selected === e.id) + '" aria-label="' + html(e.kind === 'text' ? text || 'Text' : e.kind === 'image' ? 'Bild' : 'Form') + '"' : '';
+    const style = 'left:' + e.x + '%;top:' + e.y + '%;width:' + e.w + '%;height:' + e.h + '%;color:' + e.color +
+      ';font-size:' + (e.size / 5) + 'cqw;' + (e.kind === 'shape' ? 'background:' + e.color : '');
+    return '<' + tag + ' class="element"' + attrs + ' style="' + style + '">' +
+      (e.kind === 'image' ? '<img alt="" src="' + html(e.content) + '">' : html(text)) + '</' + tag + '>';
+  }).join('') + '<div class="board-emblem emblem-position-' + (model.emblemPosition ?? 'top-right') + '">' +
+    emblemMarkup(state.weddingStyle.emblem) + '</div>' +
+    (interactive ? resizeHandle(model) : '') + '</div>';
+}
+
+function resizeHandle(model) {
+  const element = model.elements.find(item => item.id === selected);
+  if (!element) return '';
+  return '<span class="resize-handle" aria-hidden="true" data-resize="' + element.id + '" style="left:' +
+    Math.min(100, element.x + element.w) + '%;top:' + Math.min(100, element.y + element.h) + '%"></span>';
+}
+
+function refreshEmblemWarning() {
+  const warning = main.querySelector('#emblem-warning');
+  if (warning) warning.hidden = !emblemOverlapsContent(draft);
+}
+
+function templateGallery() {
+  const types = Object.entries(templateFormats).map(([format, label]) => '<button type="button" class="' +
+    (format === galleryFormat ? 'primary' : '') + '" aria-pressed="' + (format === galleryFormat) +
+    '" data-action="gallery-format:' + format + '">' + label + '</button>').join('');
+  const tiles = Object.entries(templateStyles).map(([key, style]) =>
+    '<article class="card template-tile stack"><div class="template-preview" aria-hidden="true">' +
+    board(makeTemplate(key, galleryFormat, uid), false, galleryFormat === 'a5' ? invitationFields : exampleFields(galleryFormat)) +
+    '</div><div class="bar"><h3>' + style.name + '</h3>' +
+    button(style.name + ' verwenden', 'use-template:' + key) + '</div></article>').join('');
+  return '<section class="stack template-gallery"><div class="bar"><h2>Vorlagen auswählen</h2><div class="actions">' +
+    button('Hochzeitsstil', 'wedding-style') + '</div></div><div class="actions" role="group" aria-label="Vorlagentyp">' +
+    types + '</div><div class="template-grid">' + tiles + '</div></section>';
+}
+
+function styleForm() {
+  const style = state.weddingStyle;
+  modal('Hochzeitsstil', '<div class="emblem-options">' + Object.entries(emblems).map(([id, label]) =>
+    '<label><input type="radio" name="emblem" value="' + id + '"' + (style.emblem === id ? ' checked' : '') +
+    '>' + emblemMarkup(id) + '<span>' + label + '</span></label>').join('') + '</div>' +
+    select('Gemeinsame Schrift', 'font', fonts, style.font) +
+    input('Papierfarbe', 'paper', style.paper, 'color') + input('Textfarbe', 'ink', style.ink, 'color') +
+    input('Akzentfarbe', 'accent', style.accent, 'color') +
+    '<p class="muted">Das Emblem gilt sofort für die App und Drucksachen. Farben kannst du im Entwurf mit „Hochzeitsstil anwenden“ übernehmen.</p>',
+  form => save(next => { next.weddingStyle = Object.fromEntries(Object.keys(defaultStyle).map(key => [key, form.get(key)])); }));
+}
+
+function designs() {
+  if (!draft) return intro('Gestaltung', 'Entwirf Einladungen und Drucksachen oder arbeite an einem gespeicherten Design weiter.') +
+    templateGallery() + '<section class="card stack"><div class="bar"><h2>Eigene Entwürfe</h2>' + button('Leerer Entwurf', 'new-design') + '</div>' +
+    (state.designs.length ? state.designs.map(d => '<div class="row"><div><strong>' + html(d.title) + '</strong><small class="muted">' +
+      formats[d.format] + '</small></div>' + button('Öffnen', 'open-design:' + d.id) + button('Löschen', 'del-design:' + d.id) + '</div>').join('') :
+      '<p class="muted">Deine gespeicherten Entwürfe erscheinen hier.</p>') + '</section>';
+  const e = draft.elements.find(item => item.id === selected);
+  return intro('Designstudio', 'Gestalte die Druckfläche und exportiere sie über den PDF-Druck deines Browsers.') +
+    '<div class="bar"><div class="actions">' + button('← Entwürfe', 'exit-editor') + button('Text', 'add-text') + button('Form', 'add-shape') +
+    button('Bild', 'add-image') + '<button type="button" data-action="undo-design"' + (undoStack.length ? '' : ' disabled') +
+    '>Rückgängig</button></div><div class="actions">' + (draft.format === 'poster' ? '<a href="#seating">Zur Sitzplanung</a>' : button('Drucken / PDF', 'print')) + button('Speichern', 'save-design', 'primary') +
+    '</div></div><div class="editor"><div class="board-shell">' + board(draft, true) + '</div><section class="card stack"><h2>Entwurf</h2>' +
+    input('Name', 'design-title', draft.title, 'text', 'maxlength="160"') + select('Papierformat', 'design-format', formats, draft.format) +
+    input('Hintergrund', 'design-background', draft.background, 'color') +
+    select('Schrift', 'design-font', { '': 'Gemeinsame Schrift', ...fonts }, draft.font ?? '') +
+    select('Emblemposition', 'design-emblem-position', emblemPositions, draft.emblemPosition ?? 'top-right') +
+    '<p class="room-warning" id="emblem-warning" role="status"' + (emblemOverlapsContent(draft) ? '' : ' hidden') +
+    '>Das Emblem überlappt den Rahmen eines Texts oder Bilds. Prüfe den Entwurf oder wechsle die Ecke.</p>' +
+    button('Hochzeitsstil anwenden', 'apply-style') +
+    (draft.format === 'poster' ? '<p class="muted">Hier gestaltest du den Kopfbereich. Der Namensindex wird beim Drucken aus der Sitzplanung darunter ergänzt.</p>' : '') +
+    (e ? '<h3>Ausgewähltes Element</h3>' + (e.kind === 'text' ?
+      '<label>Text<textarea name="element-content" rows="4" maxlength="1000">' + html(e.content) + '</textarea></label>' +
+      '<div class="actions">' + Object.keys(exampleFields(draft.format))
+        .map(field => button('+ ' + (field === 'Ueberschrift' ? 'Überschrift' : field), 'card-field:' + field)).join('') + '</div>' +
+      input('Schriftgröße', 'element-size', e.size, 'number', 'min="8" max="120"') : '') +
+      (e.kind !== 'image' ? input('Farbe', 'element-color', e.color, 'color') : '') +
+      '<div class="two">' + [['x', 'Links'], ['y', 'Oben'], ['w', 'Breite'], ['h', 'Höhe']]
+        .map(([key, label]) => input(label + ' (%)', 'element-' + key, e[key], 'number', 'min="' + ('wh'.includes(key) ? '5' : '0') + '" max="100"')).join('') +
+      '</div><div class="actions">' +
+      [['x0', 'Links'], ['x1', 'Waagrecht mittig'], ['x2', 'Rechts'], ['y0', 'Oben'], ['y1', 'Senkrecht mittig'], ['y2', 'Unten']]
+        .map(([key, label]) => button(label, 'align-design:' + key)).join('') +
+      '</div><div class="actions">' +
+      '<button type="button" data-action="layer-down"' + (layerIndex(draft.elements, selected, -1) ? '' : ' disabled') + '>Eine Ebene nach hinten</button>' +
+      '<button type="button" data-action="layer-up"' + (layerIndex(draft.elements, selected, 1) ? '' : ' disabled') + '>Eine Ebene nach vorn</button>' +
+      '</div>' + button('Element entfernen', 'del-element') : '<p class="muted">Wähle ein Element auf der Druckfläche aus.</p>') +
+    '</section></div>';
+}
+
+function settings() {
+  return intro('Einstellungen', 'Hochzeitsprofil und lokale Datensicherung.') +
+    '<div class="panels"><section class="card stack"><h2>Hochzeitsprofil</h2><p>' + html(state.profile.names) +
+    '<br>' + html(state.profile.venue) + '</p><div>' + button('Profil bearbeiten', 'profile') +
+    '</div></section><section class="card stack"><h2>Datensicherung</h2><p class="muted">Die Sicherung enthält Gäste, Aufgaben, Dokumente und Designs.</p><div class="actions">' +
+    button('Sicherung herunterladen', 'backup', 'primary') + (demo ? '' : button('Sicherung wiederherstellen', 'restore')) +
+    button('Hochzeitsarchiv exportieren', 'archive') + '</div></section></div>';
+}
+
+function currentPage() {
+  const hash = location.hash.slice(1);
+  return Object.hasOwn(pages, hash) ? hash : 'overview';
+}
+
+function render() {
+  const page = currentPage();
+  document.title = pages[page] + ' · Hochzeitsplaner';
+  document.querySelector('#brand-emblem').innerHTML = emblemMarkup(state.weddingStyle.emblem);
+  const demoButton = document.querySelector('#sample-toggle');
+  demoButton.textContent = demo ? 'Muster verlassen' : 'Muster ansehen';
+  document.querySelector('#sample-banner').hidden = !demo;
+  document.querySelector('#breadcrumb').textContent = pages[page];
+  document.querySelector('#wedding-year').textContent = 'Hochzeit ' + state.profile.year;
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.hash === '#' + page) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  main.innerHTML = ({ overview, guests, seating: seating.view, schedule: schedule.view, 'wedding-day': weddingDay.view, contacts: prep.contactsView,
+    setup: prep.setupView, tasks, documents, budget: budget.view, designs, settings })[page]();
+}
+
+function printSheet(content, size, margin = '0') {
+  const printArea = document.querySelector('#print-area');
+  const sheet = document.createElement('style');
+  sheet.textContent = '@page { size: ' + size + '; margin: ' + margin + '; }';
+  document.head.append(sheet);
+  printArea.innerHTML = content.includes('class="wedding-emblem ') ? content :
+    '<div class="print-emblem">' + emblemMarkup(state.weddingStyle.emblem) + '</div>' + content;
+  if (demo) printArea.insertAdjacentHTML('afterbegin', '<p class="sample-print">Muster · fiktive Daten</p>');
+  try { window.print(); }
+  finally { printArea.replaceChildren(); sheet.remove(); }
+}
+
+const actions = {
+  ...seating.actions,
+  ...budget.actions,
+  ...schedule.actions,
+  ...prep.actions,
+  ...weddingDay.actions,
+  ...guestLinks.actions,
+  'guests-refresh': async () => {
+    if (saving || changingMode) return;
+    changingMode = true;
+    try {
+      const response = await api('state');
+      if (!response.ok) throw new Error('Die Gästeliste konnte nicht aktualisiert werden.');
+      state = await response.json();
+      render();
+      notice('Gästeliste aktualisiert.');
+    } finally { changingMode = false; }
+  },
+  'sample-toggle': async () => {
+    if (saving || changingMode) throw new Error('Ein Vorgang läuft bereits.');
+    changingMode = true;
+    try {
+      if (demo) {
+        ({ state, draft, selected } = realState);
+        undoStack.splice(0, undoStack.length, ...realState.undo);
+        realState = null;
+      } else {
+        const reply = await api('sample');
+        if (!reply.ok) throw new Error('Das Muster konnte nicht geladen werden.');
+        const sample = await reply.json();
+        realState = { state, draft, selected, undo: [...undoStack] };
+        state = sample;
+        draft = null;
+        selected = null;
+        undoStack.length = 0;
+      }
+      demo = !demo;
+      filter = group = responseFilter = '';
+      fieldEdit = null;
+      render();
+    } finally { changingMode = false; }
+  },
+  archive: () => modal('Hochzeitsarchiv exportieren', '<p>Das ZIP enthält die Sicherungsdatei, Dokumente und bearbeitbare Entwürfe. Bestehende Daten bleiben unverändert.</p>' +
+    '<label class="check"><input type="checkbox" name="guests"> Gästeliste, Rückmeldungen und Sitzzuweisungen mitnehmen</label>' +
+    '<p class="muted">Dokumente, Kontakte, Texte und Bilder können unabhängig von dieser Auswahl persönliche Angaben enthalten.</p>',
+    form => { download(archiveZip(state, form.has('guests')), demo ? 'muster-hochzeitsarchiv.zip' : 'hochzeitsarchiv.zip'); }, 'ZIP herunterladen'),
+  'setup-design': id => {
+    if (draft?.id !== id) {
+      const saved = state.designs.find(design => design.id === draft?.id);
+      if (draft && JSON.stringify(saved) !== JSON.stringify(draft) && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
+      openDraft(structuredClone(state.designs.find(design => design.id === id)));
+    }
+    location.hash = 'designs';
+  },
+  close: () => dialog.close(),
+  guest: id => guestForm(state.guests.find(g => g.id === id)),
+  'guest-import': importGuests,
+  'guest-menu-summary': () => {
+    modal('Menüübersicht', '<p class="muted">Nur zugesagte Gäste. Die Übersicht enthält keine Namen.</p><ul>' +
+      confirmedMenus(state.guests).map(({ menu, count }) => '<li>' + html(menu) + ' · ' + count + '</li>').join('') +
+      '</ul>', () => {}, 'Schließen');
+  },
+  'guest-template': () => download(new Blob(['\uFEFFName;Gruppe;Haushalt\r\nAlex Muster;Tagesgast;Haushalt Muster\r\nSam Muster;Abendgast;Haushalt Muster\r\n'],
+    { type: 'text/csv;charset=utf-8' }), 'gaesteliste-vorlage.csv'),
+  'del-guest': id => remove('guests', id, state.guests.find(g => g.id === id).name),
+  task: id => taskForm(state.tasks.find(t => t.id === id)),
+  'del-task': id => remove('tasks', id, state.tasks.find(t => t.id === id).title),
+  'task-suggestions': taskSuggestions,
+  upload: () => modal('Dokument hinzufügen', '<label>Datei (bis 10 MB)<input name="file" type="file" required></label>', async form => {
+    const file = form.get('file');
+    const data = (await readData(file, 10 * 1024 * 1024)).split(',')[1];
+    await save(next => next.documents.push({ id: uid(), name: file.name, data }));
+  }),
+  download: id => {
+    const doc = state.documents.find(d => d.id === id);
+    download(new Blob([documentBytes(doc.data)], { type: 'application/octet-stream' }), doc.name);
+  },
+  'del-doc': id => remove('documents', id, state.documents.find(d => d.id === id).name),
+  'new-design': () => openDraft({ id: uid(), title: 'Neuer Entwurf', format: galleryFormat, background: '#fbf7ed', elements: [] }),
+  'gallery-format': format => { galleryFormat = format; render(); main.querySelector('[data-action="gallery-format:' + format + '"]')?.focus(); },
+  'use-template': style => openDraft(makeTemplate(style, galleryFormat, uid)),
+  'wedding-style': styleForm,
+  'apply-style': () => { remember(); applyWeddingStyle(draft, state.weddingStyle); render(); },
+  'align-design': key => {
+    const element = draft.elements.find(item => item.id === selected);
+    const axis = key[0];
+    const value = alignElement(element, axis, Number(key[1]) / 2);
+    if (element[axis] === value) return;
+    remember();
+    element[axis] = value;
+    render();
+    main.querySelector('[data-action="align-design:' + key + '"]')?.focus();
+  },
+  'card-field': field => {
+    const item = draft.elements.find(e => e.id === selected);
+    const fieldInput = main.querySelector('[name="element-content"]');
+    const start = fieldInput.selectionStart;
+    const token = '{{' + field + '}}';
+    const content = item.content.slice(0, start) + token + item.content.slice(fieldInput.selectionEnd);
+    if (content.length > 1000) throw new Error('Das Textfeld ist zu lang.');
+    remember();
+    item.content = content;
+    render();
+    const nextField = main.querySelector('[name="element-content"]');
+    nextField.focus();
+    nextField.setSelectionRange(start + token.length, start + token.length);
+  },
+  'open-design': id => openDraft(structuredClone(state.designs.find(d => d.id === id))),
+  'del-design': id => remove('designs', id, state.designs.find(d => d.id === id).title),
+  'exit-editor': () => {
+    const original = state.designs.find(d => d.id === draft.id);
+    if (JSON.stringify(original) !== JSON.stringify(draft) && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
+    draft = null;
+    render();
+  },
+  element: id => { selected = id; render(); main.querySelector('[data-action="element:' + id + '"]')?.focus(); },
+  'add-text': () => addElement('text', 'Dein Text'),
+  'add-shape': () => addElement('shape', ''),
+  'add-image': () => modal('Bild hinzufügen', '<label>PNG, JPEG oder WebP (bis 5 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp" required></label>',
+    async form => {
+      const image = form.get('image');
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('Dieses Bildformat wird nicht unterstützt.');
+      addElement('image', await readData(image, 5 * 1024 * 1024));
+    }),
+  'del-element': () => { remember(); draft.elements = draft.elements.filter(e => e.id !== selected); selected = null; render(); },
+  'layer-up': () => changeLayer(1),
+  'layer-down': () => changeLayer(-1),
+  'undo-design': () => {
+    const previous = undoStack.pop();
+    if (!previous) return;
+    ({ draft, selected } = previous);
+    fieldEdit = null;
+    render();
+    main.querySelector(undoStack.length ? '[data-action="undo-design"]' : '[name="design-title"]')?.focus();
+  },
+  'save-design': async () => {
+    if (!draft.title.trim()) throw new Error('Gib dem Entwurf einen Namen.');
+    await save(next => update(next.designs, structuredClone(draft)));
+  },
+  print: () => {
+    const size = printSizes[draft.format];
+    const height = size.split(' ')[1];
+    printSheet('<div class="single-design" style="--print-height:' + height + '">' + board(draft, false) + '</div>', size);
+  },
+  profile: () => {
+    const p = state.profile;
+    modal('Profil bearbeiten', input('Brautleute', 'names', p.names, 'text', 'required maxlength="160"') +
+      input('Location', 'venue', p.venue, 'text', 'required maxlength="160"') +
+      input('Jahr', 'year', p.year, 'text', 'required pattern="[0-9]{4}"') + input('Datum (optional)', 'date', p.date, 'date'),
+    form => save(next => { next.profile = { names: form.get('names').trim(), venue: form.get('venue').trim(),
+      year: form.get('date').slice(0, 4) || form.get('year'), date: form.get('date') }; }));
+  },
+  backup: () => {
+    const { guestPortal, ...project } = state;
+    download(new Blob([JSON.stringify(project)], { type: 'application/json' }), 'hochzeitsplaner.hochzeitsbackup.json');
+  },
+  restore: () => modal('Sicherung wiederherstellen', '<p>Die Wiederherstellung ersetzt die aktuellen Projektdaten. Lade vorher eine Sicherung herunter, wenn du den aktuellen Stand behalten willst.</p>' +
+    '<label>Sicherungsdatei<input name="backup" type="file" accept=".json,application/json" required></label>', async form => {
+    const file = form.get('backup');
+    if (file.size > 48 * 1024 * 1024) throw new Error('Die Sicherung ist zu groß.');
+    let restored;
+    try { restored = JSON.parse(await file.text()); } catch { throw new Error('Die Sicherungsdatei enthält kein gültiges JSON.'); }
+    if (restored?.version !== 1) throw new Error('Dieses Sicherungsformat wird nicht unterstützt.');
+    await save(next => {
+      for (const key of ['profile', 'guests', 'tasks', 'documents', 'designs']) next[key] = restored[key];
+      next.seating = Object.hasOwn(restored, 'seating') ? restored.seating : [];
+      next.schedule = Object.hasOwn(restored, 'schedule') ? restored.schedule : [];
+      next.weddingDay = Object.hasOwn(restored, 'weddingDay') ? restored.weddingDay : emptyWeddingDay();
+      next.guestPortal = { enabled: false, address: '', deadline: '', invitations: [] };
+      next.contacts = Object.hasOwn(restored, 'contacts') ? restored.contacts : [];
+      next.setup = Object.hasOwn(restored, 'setup') ? restored.setup : [];
+      next.weddingStyle = Object.hasOwn(restored, 'weddingStyle') ? restored.weddingStyle : { ...defaultStyle };
+      next.budget = Object.hasOwn(restored, 'budget') ? restored.budget : { target: null, offers: [], invoices: [], payments: [] };
+    }, 'Sicherung wiederhergestellt.');
+    draft = null;
+  }, 'Wiederherstellen'),
+};
+
+function addElement(kind, content) {
+  const e = newElement(kind, content);
+  remember();
+  draft.elements.push(e);
+  selected = e.id;
+  render();
+}
+
+main.addEventListener('pointerdown', event => {
+  const target = event.target.closest('.board-shell button.element, .resize-handle');
+  if (!draft || !target || !event.isPrimary || event.button !== 0) return;
+  const id = target.dataset.resize ?? target.dataset.action.split(':')[1];
+  const element = draft.elements.find(item => item.id === id);
+  const bounds = target.closest('.board').getBoundingClientRect();
+  pointerEdit = { pointer: event.pointerId, element, original: { ...element }, bounds,
+    startX: event.clientX, startY: event.clientY, resize: Boolean(target.dataset.resize), moved: false };
+});
+
+main.addEventListener('pointermove', event => {
+  const edit = pointerEdit;
+  if (!edit || event.pointerId !== edit.pointer || !event.buttons) return;
+  const pixelsX = event.clientX - edit.startX;
+  const pixelsY = event.clientY - edit.startY;
+  if (!edit.moved) {
+    if (Math.hypot(pixelsX, pixelsY) < 4) return;
+    remember();
+    edit.moved = true;
+    selected = edit.element.id;
+    main.setPointerCapture(event.pointerId);
+  }
+  Object.assign(edit.element, transformElement(edit.original, 100 * pixelsX / edit.bounds.width,
+    100 * pixelsY / edit.bounds.height, edit.resize));
+  main.querySelector('.board-shell').innerHTML = board(draft, true);
+});
+
+function finishPointer(event) {
+  const edit = pointerEdit;
+  if (!edit || event.pointerId !== edit.pointer) return;
+  pointerEdit = null;
+  if (!edit.moved) return;
+  if (event.type === 'pointercancel') {
+    Object.assign(edit.element, edit.original);
+    undoStack.pop();
+  }
+  render();
+}
+
+main.addEventListener('pointerup', finishPointer);
+main.addEventListener('pointercancel', finishPointer);
+
+document.addEventListener('click', event => {
+  const target = event.target.closest('[data-action]');
+  if (!target || !state) return;
+  const [action, id] = target.dataset.action.split(':');
+  Promise.resolve().then(() => actions[action](id)).catch(error => notice(error.message));
+});
+
+main.addEventListener('input', event => {
+  const { name, value } = event.target;
+  if (name === 'guest-search') {
+    filter = value;
+    document.querySelector('#guest-rows').innerHTML = guestRows();
+  } else if (draft && name === 'design-title' && draft.title !== value) {
+    rememberField(event.target);
+    draft.title = value;
+  }
+  else if (draft && name?.startsWith('element-')) {
+    const element = draft.elements.find(item => item.id === selected);
+    const key = name.slice(8);
+    const numeric = event.target.type === 'number';
+    const next = numeric ? event.target.valueAsNumber : value;
+    if (element && event.target.checkValidity() && (!numeric || Number.isFinite(next)) && element[key] !== next) {
+      rememberField(event.target);
+      element[key] = next;
+      document.querySelector('.board-shell').innerHTML = board(draft, true);
+      refreshEmblemWarning();
+    }
+  }
+});
+
+main.addEventListener('focusout', event => {
+  if (fieldEdit === event.target) fieldEdit = null;
+});
+
+main.addEventListener('change', async event => {
+  const target = event.target;
+  if (target.dataset.task) {
+    try {
+      await save(next => { next.tasks.find(t => t.id === target.dataset.task).done = target.checked; });
+      render();
+      main.querySelector('[data-task="' + target.dataset.task + '"]')?.focus();
+    } catch (error) { target.checked = !target.checked; notice(error.message); }
+  } else if (target.name === 'guest-response') {
+    responseFilter = target.value;
+    document.querySelector('#guest-rows').innerHTML = guestRows();
+  } else if (target.name === 'seating-plan') seating.selectPlan(target.value);
+  else if (target.name === 'budget-category') budget.selectCategory(target.value);
+  else if (target.name === 'guest-group') {
+    group = target.value;
+    document.querySelector('#guest-rows').innerHTML = guestRows();
+  } else if (draft && target.name === 'design-format') {
+    remember();
+    draft.format = target.value;
+    render();
+    main.querySelector('[name="design-format"]')?.focus();
+  }
+  else if (draft && target.name === 'design-font') {
+    remember();
+    if (target.value) draft.font = target.value;
+    else delete draft.font;
+    document.querySelector('.board-shell').innerHTML = board(draft, true);
+  }
+  else if (draft && target.name === 'design-emblem-position') {
+    remember();
+    draft.emblemPosition = target.value;
+    document.querySelector('.board-shell').innerHTML = board(draft, true);
+    refreshEmblemWarning();
+  }
+  else if (draft && target.name === 'design-background') {
+    if (draft.background !== target.value) remember();
+    draft.background = target.value;
+    document.querySelector('.board').style.background = draft.background;
+  } else if (draft && target.name?.startsWith('element-')) {
+    const key = target.name.slice(8);
+    const e = draft.elements.find(item => item.id === selected);
+    if (e && (!target.checkValidity() || (target.type === 'number' && target.value === ''))) target.value = e[key];
+  }
+});
+
+dialog.addEventListener('change', event => {
+  const name = event.target.name;
+  if (!['print-template', 'poster-template', 'guest-print-mode'].includes(name)) return;
+  const poster = dialog.querySelector('[name="poster-template"]');
+  const template = (poster ?? dialog.querySelector('[name="print-template"]')).value;
+  const draftPrint = dialog.querySelector('[name="guest-print-mode"]')?.value === 'draft';
+  dialog.close();
+  if (poster) seating.posterPreview(template, draftPrint);
+  else seating.personalPrint(template, draftPrint);
+  dialog.querySelector('[name="' + name + '"]')?.focus();
+});
+
+function setMenu(open) {
+  navToggle.setAttribute('aria-expanded', String(open));
+}
+
+navToggle.addEventListener('click', () => setMenu(navToggle.getAttribute('aria-expanded') !== 'true'));
+sidebar.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && navToggle.getAttribute('aria-expanded') === 'true' && navToggle.offsetWidth) {
+    setMenu(false);
+    navToggle.focus();
+  }
+});
+sidebar.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link || !navToggle.offsetWidth || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  setMenu(false);
+  if (link.hash === location.hash) main.focus();
+});
+skipLink.addEventListener('click', event => {
+  event.preventDefault();
+  main.focus();
+});
+window.addEventListener('hashchange', () => {
+  if (!state) return;
+  setMenu(false);
+  render();
+  main.focus();
+});
+try {
+  const response = await api('state');
+  if (!response.ok) throw new Error();
+  state = await response.json();
+  render();
+} catch {
+  main.textContent = 'Die Projektdaten konnten nicht geladen werden. Prüfe, ob der lokale Server läuft, und lade diese Seite neu.';
+}

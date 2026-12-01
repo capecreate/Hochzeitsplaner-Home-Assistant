@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!server.mjs
+!guest-service.mjs
+!state.mjs
+!sample.mjs
+!public/
+!public/**

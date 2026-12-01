@@ -1,0 +1,123 @@
+import { createServer } from 'node:http';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { initialState, validate } from './state.mjs';
+import { sampleState } from './sample.mjs';
+import { makeGuestService, newGuestLink } from './guest-service.mjs';
+
+const assets = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/app.js', ['app.js', 'text/javascript']],
+  ['/seating.js', ['seating.js', 'text/javascript']],
+  ['/cards.mjs', ['cards.mjs', 'text/javascript']],
+  ['/design-templates.mjs', ['design-templates.mjs', 'text/javascript']],
+  ['/design-editor.mjs', ['design-editor.mjs', 'text/javascript']],
+  ['/schedule.mjs', ['schedule.mjs', 'text/javascript']],
+  ['/event-prep.mjs', ['event-prep.mjs', 'text/javascript']],
+  ['/wedding-style.mjs', ['wedding-style.mjs', 'text/javascript']],
+  ['/archive.mjs', ['archive.mjs', 'text/javascript']],
+  ['/guest-responses.mjs', ['guest-responses.mjs', 'text/javascript']],
+  ['/checklist.mjs', ['checklist.mjs', 'text/javascript']],
+  ['/wedding-day.mjs', ['wedding-day.mjs', 'text/javascript']],
+  ['/guest-import.mjs', ['guest-import.mjs', 'text/javascript']],
+  ['/guest-links.mjs', ['guest-links.mjs', 'text/javascript']],
+  ['/local-id.mjs', ['local-id.mjs', 'text/javascript']],
+  ['/budget.js', ['budget.js', 'text/javascript']],
+  ['/budget-model.mjs', ['budget-model.mjs', 'text/javascript']],
+  ['/seating-model.mjs', ['seating-model.mjs', 'text/javascript']],
+  ['/style.css', ['style.css', 'text/css']],
+]);
+const publicDir = new URL('./public/', import.meta.url);
+const limit = 48 * 1024 * 1024;
+
+export async function makeServer(dataDir, { ingress = false } = {}) {
+  await mkdir(dataDir, { recursive: true });
+  const file = resolve(dataDir, 'wedding.json');
+  let state;
+  try { state = validate(JSON.parse(await readFile(file, 'utf8'))); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    state = initialState();
+  }
+  let queue = Promise.resolve();
+  function changeState(change) {
+    const save = queue.then(async () => {
+      const result = change(state);
+      if (typeof result === 'number') return result;
+      const candidate = validate(result);
+      candidate.revision++;
+      await writeFile(file + '.tmp', JSON.stringify(candidate), { encoding: 'utf8', mode: 0o600 });
+      await rename(file + '.tmp', file);
+      state = candidate;
+      return 200;
+    });
+    queue = save.catch(() => {});
+    return save;
+  }
+  const server = createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors " + (ingress ? "'self'" : "'none'"));
+    try {
+      const { port } = res.socket.address();
+      const host = '127.0.0.1:' + port;
+      if (ingress ? req.socket.remoteAddress !== '172.30.32.2' : req.headers.host !== host) return res.writeHead(403).end();
+      const sameOrigin = () => ingress ? Boolean(/^https?:\/\//.test(req.headers.origin ?? '') &&
+        req.headers['x-wedding-request'] === '1' && [undefined, 'same-origin'].includes(req.headers['sec-fetch-site'])) :
+        req.headers.origin === 'http://' + host;
+      if (req.method === 'POST' && req.url === '/api/guest-link') {
+        if (!sameOrigin()) return res.writeHead(403).end();
+        return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(newGuestLink()));
+      }
+      if (req.method === 'GET' && req.url === '/api/sample') {
+        return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(sampleState()));
+      }
+      if (req.url === '/api/state') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        if (req.method === 'GET') return res.end(JSON.stringify(state));
+        if (req.method !== 'PUT') return res.writeHead(405).end();
+        if (!sameOrigin() ||
+            req.headers['content-type'] !== 'application/json') {
+          return res.writeHead(403).end();
+        }
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > limit) {
+            res.writeHead(413, { Connection: 'close' }).end();
+            return;
+          }
+          chunks.push(chunk);
+        }
+        let candidate;
+        try { candidate = validate(JSON.parse(Buffer.concat(chunks).toString())); }
+        catch { return res.writeHead(400).end(JSON.stringify({ error: 'Ungültige Projektdaten.' })); }
+        const saved = await changeState(current => candidate.revision === current.revision ? candidate : 409);
+        if (saved !== 200) return res.writeHead(409).end(JSON.stringify({ error: 'Die Daten wurden inzwischen geändert. Lade die Seite neu.' }));
+        return res.end(JSON.stringify(state));
+      }
+      const asset = assets.get(req.url);
+      if (req.method !== 'GET' || !asset) return res.writeHead(404).end();
+      res.setHeader('Content-Type', asset[1] + '; charset=utf-8');
+      res.end(await readFile(new URL(asset[0], publicDir)));
+    } catch (error) {
+      console.error(error.code ?? 'Serverfehler');
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  });
+  server.guestService = () => makeGuestService(() => state, changeState);
+  return server;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const data = process.env.WEDDING_DATA_DIR || fileURLToPath(new URL('./data/', import.meta.url));
+  const ingress = process.env.WEDDING_INGRESS === '1';
+  const server = await makeServer(data, { ingress });
+  server.listen(Number(process.env.PORT ?? 4321), ingress ? '0.0.0.0' : '127.0.0.1', () => {
+    console.log('Hochzeitsplaner: http://127.0.0.1:' + server.address().port);
+  });
+  if (process.env.WEDDING_GUEST_PORT) server.guestService().listen(Number(process.env.WEDDING_GUEST_PORT), ingress ? '0.0.0.0' : '127.0.0.1');
+}
