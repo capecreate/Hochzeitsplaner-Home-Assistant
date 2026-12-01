@@ -6,4 +6,28 @@ legend { font-weight: 650 }
 label { display: grid; gap: .3rem; margin: .75rem 0 }
 input, select, button { font: inherit; min-height: 2.75rem; padding: .5rem; border-radius: .35rem; max-width: 100% }
 button { background: #214f40; color: white; border: 0 }
+.confirmation {
+  padding: clamp(1.25rem, 6vw, 3rem);
+  border: 1px solid #8e6d3e;
+  border-radius: 1rem;
+  background: linear-gradient(145deg, #fffdf7, #f3ead8);
+  box-shadow: inset 0 0 0 .35rem #fffaf0, 0 .75rem 2rem #493b211a;
+  text-align: center;
+}
+.confirmation-ornament { color: #806033; font-size: 2rem; line-height: 1 }
+.confirmation h2 {
+  color: #214f40;
+  font: normal clamp(1.7rem, 6vw, 2.75rem)/1.12 Georgia, serif;
+  margin: .85rem 0;
+  overflow-wrap: anywhere;
+}
+.confirmation p { max-width: 34ch; margin: 0 auto 1.4rem }
+:focus-visible { outline: 2px solid #214f40; outline-offset: 4px }
+@media (prefers-reduced-motion: no-preference) {
+  .confirmation:not([hidden]) { animation: reveal .28s ease-out both }
+  @keyframes reveal {
+    from { opacity: 0; transform: translateY(.35rem) }
+    to { opacity: 1; transform: translateY(0) }
+  }
+}
 [hidden] { display: none !important }

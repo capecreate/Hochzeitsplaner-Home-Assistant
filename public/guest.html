@@ -11,8 +11,14 @@
   <main>
     <h1>Rückmeldung zur Hochzeit</h1>
     <p id="couple" hidden></p>
-    <p id="status" role="status">Einladung wird geladen …</p>
+    <p id="status" role="status" tabindex="-1">Einladung wird geladen …</p>
     <form hidden><div id="people"></div><button>Rückmeldung speichern</button></form>
+    <section id="confirmation" class="confirmation" aria-labelledby="confirmation-title" hidden>
+      <div class="confirmation-ornament" aria-hidden="true">✦</div>
+      <h2 id="confirmation-title" tabindex="-1" aria-describedby="confirmation-message"></h2>
+      <p id="confirmation-message"></p>
+      <button id="review-reply" type="button">Rückmeldung ansehen</button>
+    </section>
   </main>
 </body>
 </html>

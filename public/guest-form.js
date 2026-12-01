@@ -3,6 +3,10 @@ const form = document.querySelector('form');
 const container = document.querySelector('#people');
 const couple = document.querySelector('#couple');
 const button = form.querySelector('button');
+const confirmation = document.querySelector('#confirmation');
+const confirmationTitle = document.querySelector('#confirmation-title');
+const confirmationMessage = document.querySelector('#confirmation-message');
+const reviewReply = document.querySelector('#review-reply');
 const token = location.hash.slice(1);
 const request = (path, body = {}) => fetch(path, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, ...body }),
@@ -11,6 +15,32 @@ const element = (tag, text) => {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
   return node;
+};
+
+function showConfirmation(replies) {
+  const allAccepted = replies.every(reply => reply === 'yes');
+  const allDeclined = replies.every(reply => reply === 'no');
+  confirmationTitle.textContent = allAccepted ? 'Voilà, wir sehen uns auf der Tanzfläche!' :
+    allDeclined ? 'Schade, wir stoßen auf euch an.' : 'Einmal Tanzfläche, einmal aus der Ferne.';
+  confirmationMessage.textContent = allAccepted ? 'Eure Rückmeldung ist gespeichert. Die Tanzschuhe dürfen schon mal aus dem Schrank.' :
+    allDeclined ? 'Eure Absage ist gespeichert. Danke, dass ihr uns Bescheid gegeben habt.' :
+      'Eure Zu- und Absagen sind gespeichert. Danke fürs Bescheidgeben!';
+  form.hidden = true;
+  status.hidden = true;
+  confirmation.hidden = false;
+  confirmationTitle.focus();
+}
+
+reviewReply.onclick = async () => {
+  reviewReply.disabled = true;
+  try {
+    await load();
+    confirmation.hidden = true;
+    status.hidden = false;
+    status.focus();
+  } catch {
+    confirmationMessage.textContent = 'Eure Rückmeldung ist gespeichert. Sie konnte gerade nicht erneut geladen werden.';
+  } finally { reviewReply.disabled = false; }
 };
 
 async function load(message) {
@@ -58,10 +88,11 @@ async function load(message) {
       rsvp: choice.value, menu: choice.value === 'yes' ? menu.value : '',
     })).filter(answer => answer.rsvp !== 'pending' && (answer.rsvp !== answer.previous || answer.menu !== answer.previousMenu));
     if (!answers.length) { status.textContent = 'Wählt eine geänderte Zu- oder Absage zum Speichern.'; return; }
+    const replies = controls.map(({ choice }) => choice.value).filter(value => value !== 'pending');
     button.disabled = true;
     try {
       const reply = await request('/reply', { answers });
-      if (reply.ok) await load('Danke, eure Rückmeldung wurde gespeichert.');
+      if (reply.ok) showConfirmation(replies);
       else if (reply.status === 409) await load('Die Rückmeldung wurde inzwischen geändert. Bitte prüft den aktuellen Stand.');
       else if ([403, 404].includes(reply.status)) await load();
       else status.textContent = 'Die Rückmeldung konnte nicht gespeichert werden. Bitte versucht es erneut.';
