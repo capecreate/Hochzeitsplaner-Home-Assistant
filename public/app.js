@@ -352,7 +352,7 @@ function board(model, interactive, fields = exampleFields(model.format)) {
     return '<' + tag + ' class="element"' + attrs + ' style="' + style + '">' +
       (e.kind === 'image' ? '<img alt="" src="' + html(e.content) + '">' : html(text)) + '</' + tag + '>';
   }).join('') + '<div class="board-emblem emblem-position-' + (model.emblemPosition ?? 'top-right') + '">' +
-    emblemMarkup(state.weddingStyle.emblem) + '</div>' +
+    emblemMarkup(state.weddingStyle.emblem, state.profile.names) + '</div>' +
     (interactive ? resizeHandle(model) : '') + '</div>';
 }
 
@@ -386,7 +386,7 @@ function styleForm() {
   const style = state.weddingStyle;
   modal('Hochzeitsstil', '<div class="emblem-options">' + Object.entries(emblems).map(([id, label]) =>
     '<label><input type="radio" name="emblem" value="' + id + '"' + (style.emblem === id ? ' checked' : '') +
-    '>' + emblemMarkup(id) + '<span>' + label + '</span></label>').join('') + '</div>' +
+    '>' + emblemMarkup(id, state.profile.names) + '<span>' + label + '</span></label>').join('') + '</div>' +
     select('Gemeinsame Schrift', 'font', fonts, style.font) +
     input('Papierfarbe', 'paper', style.paper, 'color') + input('Textfarbe', 'ink', style.ink, 'color') +
     input('Akzentfarbe', 'accent', style.accent, 'color') +
@@ -449,7 +449,7 @@ function currentPage() {
 function render() {
   const page = currentPage();
   document.title = pages[page] + ' · Hochzeitsplaner';
-  document.querySelector('#brand-emblem').innerHTML = emblemMarkup(state.weddingStyle.emblem);
+  document.querySelector('#brand-emblem').innerHTML = emblemMarkup(state.weddingStyle.emblem, state.profile.names);
   const demoButton = document.querySelector('#sample-toggle');
   demoButton.textContent = demo ? 'Muster verlassen' : 'Muster ansehen';
   document.querySelector('#sample-banner').hidden = !demo;
@@ -469,7 +469,7 @@ function printSheet(content, size, margin = '0') {
   sheet.textContent = '@page { size: ' + size + '; margin: ' + margin + '; }';
   document.head.append(sheet);
   printArea.innerHTML = content.includes('class="wedding-emblem ') ? content :
-    '<div class="print-emblem">' + emblemMarkup(state.weddingStyle.emblem) + '</div>' + content;
+    '<div class="print-emblem">' + emblemMarkup(state.weddingStyle.emblem, state.profile.names) + '</div>' + content;
   if (demo) printArea.insertAdjacentHTML('afterbegin', '<p class="sample-print">Muster · fiktive Daten</p>');
   try { window.print(); }
   finally { printArea.replaceChildren(); sheet.remove(); }

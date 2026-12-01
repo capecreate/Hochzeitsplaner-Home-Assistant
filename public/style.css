@@ -31,7 +31,7 @@ button:hover, .button:hover { border-color: var(--accent); }
 .wedding-emblem { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: .13em; width: 3.6em; height: 3.25em; padding: .23em; white-space: nowrap; background: #fcfaf6; color: #342d26; }
 .wedding-emblem strong { font: 700 1.28em/1 var(--serif); letter-spacing: .03em; }
 .wedding-emblem strong span { font-size: .62em; margin-inline: .12em; vertical-align: .13em; }
-.wedding-emblem small { font: 600 .59em/1.1 system-ui, sans-serif; letter-spacing: .02em; }
+.wedding-emblem small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font: 600 .59em/1.1 system-ui, sans-serif; letter-spacing: .02em; }
 .emblem-atelier { border: .09em solid currentColor; border-radius: 50%; color: #334d36; }
 .emblem-bogen { border: .09em solid currentColor; border-radius: 48% 48% .17em .17em; color: #63482e; }
 .emblem-linie { border-block: .09em solid currentColor; color: #452f3e; }
