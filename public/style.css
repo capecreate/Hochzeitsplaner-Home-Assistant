@@ -30,7 +30,7 @@ button:hover, .button:hover { border-color: var(--accent); }
 .brand small, .muted { display: block; color: var(--muted); font-weight: 400; }
 .wedding-emblem { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: .13em; width: 3.6em; height: 3.25em; padding: .23em; white-space: nowrap; background: #fcfaf6; color: #342d26; }
 .wedding-emblem strong { font: 700 1.28em/1 var(--serif); letter-spacing: .03em; }
-.wedding-emblem .emblem-plus { font-size: .62em; margin-inline: .12em; vertical-align: .13em; }
+.wedding-emblem .emblem-ampersand { font-size: .62em; margin-inline: .12em; vertical-align: .13em; }
 .emblem-atelier { border: .09em solid currentColor; border-radius: 50%; color: #334d36; }
 .emblem-bogen { border: .09em solid currentColor; border-radius: 48% 48% .17em .17em; color: #63482e; }
 .emblem-linie { border-block: .09em solid currentColor; color: #452f3e; }
@@ -45,7 +45,7 @@ button:hover, .button:hover { border-color: var(--accent); }
 .emblem-staffel strong { display: flex; align-items: center; font: italic 700 1.65em/1 var(--serif); letter-spacing: 0; }
 .emblem-staffel .emblem-initial:first-child:not(:only-child) { transform: translateY(-.22em); }
 .emblem-staffel .emblem-initial:last-child:not(:only-child) { transform: translateY(.22em); }
-.emblem-staffel .emblem-plus { font: 400 .46em/1 system-ui, sans-serif; margin-inline: .06em; }
+.emblem-staffel .emblem-ampersand { font: 400 .46em/1 system-ui, sans-serif; margin-inline: .06em; }
 .emblem-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .45rem; }
 .emblem-options label { justify-items: center; align-content: start; text-align: center; border: 1px solid var(--line); padding: .45rem; border-radius: .55rem; }
 .emblem-options label:has(input:checked) { border-color: var(--accent); background: var(--soft); }

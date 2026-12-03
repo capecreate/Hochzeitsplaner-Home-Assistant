@@ -15,9 +15,9 @@ export function emblemMarkup(variant, names = '') {
     .map(name => name.trim().split(/\s+/u)[0]).filter(Boolean).slice(0, 2);
   const initials = firstNames.map(name => name.normalize('NFC').match(/\p{L}/u)?.[0]?.toLocaleUpperCase('de-AT') ?? '✦');
   const monogram = initials.map(initial => '<span class="emblem-initial">' + initial + '</span>')
-    .join('<span class="emblem-plus">+</span>');
+    .join('<span class="emblem-ampersand">&amp;</span>');
   return '<span class="wedding-emblem emblem-' + key + '" role="img" aria-label="' +
-    (initials.join(' + ') || 'Hochzeitsemblem') + '">' +
+    (initials.join(' &amp; ') || 'Hochzeitsemblem') + '">' +
     '<strong aria-hidden="true">' + (monogram || '✦') + '</strong></span>';
 }
 
