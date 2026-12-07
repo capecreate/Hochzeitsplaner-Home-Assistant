@@ -2,6 +2,7 @@ const suggestions = [
   ['standesamt', 'Trauung', 'Standesamttermin und erforderliche Unterlagen klären'],
   ['ringe', 'Trauung', 'Eheringe auswählen und Gravur prüfen'],
   ['kleidung', 'Vorbereitung', 'Hochzeitskleidung und letzte Anprobe terminieren'],
+  ['save-the-date', 'Gäste & Einladungen', 'Save-the-Date prüfen und verschicken'],
   ['rueckmeldefrist', 'Gäste & Einladungen', 'Rückmeldefrist und Kontaktweg in der Einladung angeben'],
   ['anreise', 'Gäste & Einladungen', 'Anreise, Parken und barrierefreien Zugang mit der Location klären'],
   ['unterkunft', 'Gäste & Einladungen', 'Unterkunft und Heimfahrt für auswärtige Gäste klären'],
