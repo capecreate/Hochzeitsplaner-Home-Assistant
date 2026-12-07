@@ -107,6 +107,11 @@ button.element { border: 0; border-radius: 0; background: transparent; padding: 
 button:disabled { opacity: .5; cursor: default; }
 .element[aria-pressed=true] { outline: 2px solid #315941; outline-offset: 1px; }
 .element img { width: 100%; height: 100%; object-fit: contain; }
+.element-left { justify-items: start; text-align: left; }
+.element-right { justify-items: end; text-align: right; }
+.photo-slot img { object-fit: cover; }
+.photo-placeholder { color: #fffaf1; font-size: 4cqw; }
+.mobile-card-board { aspect-ratio: 4 / 5; }
 .board.font-sans .element { font-family: system-ui, sans-serif; }
 .board.font-times .element { font-family: "Times New Roman", serif; }
 .board-emblem { position: absolute; top: 2%; right: 2%; font-size: 4cqw; pointer-events: none; }

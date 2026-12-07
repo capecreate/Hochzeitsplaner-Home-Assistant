@@ -98,7 +98,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
         if (saved !== 200) return res.writeHead(409).end(JSON.stringify({ error: 'Die Daten wurden inzwischen geändert. Lade die Seite neu.' }));
         return res.end(JSON.stringify(state));
       }
-      const asset = assets.get(req.url);
+      const asset = assets.get(req.url.split('?', 1)[0]);
       if (req.method !== 'GET' || !asset) return res.writeHead(404).end();
       res.setHeader('Content-Type', asset[1] + '; charset=utf-8');
       res.end(await readFile(new URL(asset[0], publicDir)));

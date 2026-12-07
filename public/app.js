@@ -4,7 +4,7 @@ import { prepareGuests, readGuestFile } from './guest-import.mjs';
 import { createBudget } from './budget.js';
 import { invoiceBalance } from './budget-model.mjs';
 import { cardFields, cardText } from './cards.mjs';
-import { invitationFields, makeTemplate, posterFields, profileFields, sectionFields, templateFormats, templateStyles } from './design-templates.mjs';
+import { invitationFields, makeTemplate, posterFields, profileFields, saveDateFormats, sectionFields, templateFormats, templateStyles } from './design-templates.mjs';
 import { alignElement, emblemOverlapsContent, layerIndex, transformElement } from './design-editor.mjs';
 import { applyWeddingStyle, defaultStyle, emblemMarkup, emblemPositions, emblems, fonts } from './wedding-style.mjs';
 import { archiveZip, documentBytes } from './archive.mjs';
@@ -25,8 +25,9 @@ const skipLink = document.querySelector('.skip-link');
 const pages = { overview: 'Übersicht', guests: 'Gäste', seating: 'Sitzplanung', schedule: 'Tagesablauf', 'wedding-day': 'Hochzeitstag', contacts: 'Kontaktblatt', setup: 'Deko & Aufbau', tasks: 'Checkliste', documents: 'Dokumente', budget: 'Angebote & Budget', designs: 'Gestaltung', settings: 'Einstellungen' };
 const groups = { day: 'Tagesgast', evening: 'Abendgast' };
 const responses = { pending: 'Offen', yes: 'Zugesagt', no: 'Abgesagt' };
-const formats = { a5: 'A5', a4: 'A4', a1: 'A1', card: 'Tischkarte (85 × 55 mm)', section: 'Sektionsschild (A4 quer)', poster: 'A1-Platzübersicht', menu: 'Menükarte (A5)' };
-const printSizes = { a5: '148mm 210mm', a4: '210mm 297mm', a1: '594mm 841mm', card: '85mm 55mm', section: '297mm 210mm', menu: '148mm 210mm' };
+const formats = { a5: 'A5', a4: 'A4', a1: 'A1', ...saveDateFormats, card: 'Tischkarte (85 × 55 mm)', section: 'Sektionsschild (A4 quer)', poster: 'A1-Platzübersicht', menu: 'Menükarte (A5)' };
+const printSizes = { a5: '148mm 210mm', a4: '210mm 297mm', a1: '594mm 841mm', 'save-date': '105mm 148mm',
+  'save-date-mobile': '108mm 135mm', card: '85mm 55mm', section: '297mm 210mm', menu: '148mm 210mm' };
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const api = (path, options) => fetch(new URL('./api/' + path, import.meta.url), options);
 const todayFormat = value => value ? new Date(value + 'T12:00:00').toLocaleDateString('de-AT') : '';
@@ -340,7 +341,8 @@ function exampleFields(format) {
 
 function board(model, interactive, fields = exampleFields(model.format)) {
   const card = model.format === 'card';
-  const layout = card ? ' card-board' : model.format === 'section' ? ' section-board' : model.format === 'poster' ? ' poster-board' : '';
+  const layout = card ? ' card-board' : model.format === 'section' ? ' section-board' : model.format === 'poster' ? ' poster-board' :
+    model.format === 'save-date-mobile' ? ' mobile-card-board' : '';
   const font = model.font ?? state.weddingStyle.font;
   return '<div class="board' + layout + ' font-' + font + '" style="background:' + model.background + '">' + model.elements.map(e => {
     const tag = interactive ? 'button' : 'div';
@@ -349,8 +351,11 @@ function board(model, interactive, fields = exampleFields(model.format)) {
       (selected === e.id) + '" aria-label="' + html(e.kind === 'text' ? text || 'Text' : e.kind === 'image' ? 'Bild' : 'Form') + '"' : '';
     const style = 'left:' + e.x + '%;top:' + e.y + '%;width:' + e.w + '%;height:' + e.h + '%;color:' + e.color +
       ';font-size:' + (e.size / 5) + 'cqw;' + (e.kind === 'shape' ? 'background:' + e.color : '');
-    return '<' + tag + ' class="element"' + attrs + ' style="' + style + '">' +
-      (e.kind === 'image' ? '<img alt="" src="' + html(e.content) + '">' : html(text)) + '</' + tag + '>';
+    const styling = (e.align === 'left' ? ' element-left' : e.align === 'right' ? ' element-right' : '') +
+      (e.photoSlot ? ' photo-slot' : '');
+    return '<' + tag + ' class="element' + styling + '"' + attrs + ' style="' + style + '">' +
+      (e.kind === 'image' ? '<img alt="" src="' + html(e.content) + '">' :
+        e.photoSlot ? '<span class="photo-placeholder">Platz für euer Foto</span>' : html(text)) + '</' + tag + '>';
   }).join('') + '<div class="board-emblem emblem-position-' + (model.emblemPosition ?? 'top-right') + '">' +
     emblemMarkup(state.weddingStyle.emblem, state.profile.names) + '</div>' +
     (interactive ? resizeHandle(model) : '') + '</div>';
@@ -414,6 +419,10 @@ function designs() {
     '>Das Emblem überlappt den Rahmen eines Texts oder Bilds. Prüfe den Entwurf oder wechsle die Ecke.</p>' +
     button('Hochzeitsstil anwenden', 'apply-style') +
     (draft.format === 'poster' ? '<p class="muted">Hier gestaltest du den Kopfbereich. Der Namensindex wird beim Drucken aus der Sitzplanung darunter ergänzt.</p>' : '') +
+    (draft.format === 'save-date-mobile' ? '<p class="muted">Speichere die Hochformatkarte über Drucken / PDF und teile die PDF-Datei am Handy.</p>' : '') +
+    (Object.hasOwn(saveDateFormats, draft.format) && !state.profile.date ?
+      '<p class="muted">Das genaue Datum fehlt im Hochzeitsprofil. Bis dahin steht nur das Jahr auf der Karte.</p>' : '') +
+    (draft.elements.some(e => e.photoSlot) ? '<div>' + button('Foto für Vorlage auswählen', 'cover-photo') + '</div>' : '') +
     (e ? '<h3>Ausgewähltes Element</h3>' + (e.kind === 'text' ?
       '<label>Text<textarea name="element-content" rows="4" maxlength="1000">' + html(e.content) + '</textarea></label>' +
       '<div class="actions">' + Object.keys(exampleFields(draft.format))
@@ -598,6 +607,16 @@ const actions = {
       const image = form.get('image');
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('Dieses Bildformat wird nicht unterstützt.');
       addElement('image', await readData(image, 5 * 1024 * 1024));
+    }),
+  'cover-photo': () => modal('Foto für Vorlage auswählen', '<label>PNG, JPEG oder WebP (bis 5 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp" required></label>',
+    async form => {
+      const photo = draft.elements.find(e => e.photoSlot);
+      const image = form.get('image');
+      if (!photo || !['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('Wähle ein geeignetes Foto aus.');
+      const content = await readData(image, 5 * 1024 * 1024);
+      remember();
+      Object.assign(photo, { kind: 'image', content });
+      selected = photo.id;
     }),
   'del-element': () => { remember(); draft.elements = draft.elements.filter(e => e.id !== selected); selected = null; render(); },
   'layer-up': () => changeLayer(1),

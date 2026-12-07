@@ -3,6 +3,7 @@ import { validAssignments } from './public/seating-model.mjs';
 import { invoiceBalance } from './public/budget-model.mjs';
 import { defaultStyle, emblemPositions, emblems, fonts } from './public/wedding-style.mjs';
 import { emptyWeddingDay, venueLabels } from './public/wedding-day.mjs';
+import { saveDateFormats } from './public/design-templates.mjs';
 
 const tasks = {
   'Grundplanung': ['Hochzeitsdatum festlegen', 'Location auswählen', 'Vertrag für die Location ablegen', 'Budget und Puffer festlegen'],
@@ -48,6 +49,8 @@ const color = x => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
 const element = x => coordinate(x.x) && coordinate(x.y) && coordinate(x.w) && x.w >= 5 &&
   coordinate(x.h) && x.h >= 5 && color(x.color) &&
   Number.isInteger(x.size) && x.size >= 8 && x.size <= 120 &&
+  (x.align === undefined || ['left', 'right'].includes(x.align)) &&
+  (x.photoSlot === undefined || (x.photoSlot === true && ['image', 'shape'].includes(x.kind))) &&
   (x.kind === 'text' ? string(x.content, 1000) : x.kind === 'image' ? image(x.content) : x.kind === 'shape' && x.content === '');
 
 export function validate(state) {
@@ -61,7 +64,8 @@ export function validate(state) {
       !unique(state.tasks, t => field(t.title, 240) && field(t.category, 100) && typeof t.done === 'boolean' &&
         (t.suggestion === undefined || id(t.suggestion)) &&
         date(t.due) && string(t.owner, 160) && Array.isArray(t.documents) && t.documents.every(d => state.documents.some(entry => entry.id === d))) ||
-      !unique(state.designs, d => field(d.title, 160) && ['a5', 'a4', 'a1', 'card', 'section', 'poster', 'menu'].includes(d.format) &&
+      !unique(state.designs, d => field(d.title, 160) && (['a5', 'a4', 'a1', 'card', 'section', 'poster', 'menu'].includes(d.format) ||
+        Object.hasOwn(saveDateFormats, d.format)) &&
         (d.font === undefined || Object.hasOwn(fonts, d.font)) &&
         (d.emblemPosition === undefined || Object.hasOwn(emblemPositions, d.emblemPosition)) &&
         color(d.background) && unique(d.elements, element))) {

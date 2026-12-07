@@ -16,7 +16,8 @@ export function sampleState() {
   state.documents = [{ id: 'doc-muster', name: 'Catering-Musterangebot.txt', data: Buffer.from('Musterangebot · Catering für 50 Personen').toString('base64') }];
   state.tasks[0].due = '2028-01-15';
   state.tasks[2] = { ...state.tasks[2], title: 'Catering-Musterangebot prüfen', documents: ['doc-muster'] };
-  state.designs = [['nachtblau', 'menu'], ['artdeco', 'a5'], ['aquarell', 'card'], ['klassisch', 'section'], ['modern', 'poster']]
+  state.designs = [['nachtblau', 'menu'], ['artdeco', 'a5'], ['aquarell', 'card'], ['klassisch', 'section'], ['modern', 'poster'],
+    ['modern', 'save-date'], ['klassisch', 'save-date-mobile']]
     .map(([style, format]) => makeTemplate(style, format, randomUUID));
   const plan = newPlan('plan-muster', 'Musteraufstellung');
   plan.areas = [
