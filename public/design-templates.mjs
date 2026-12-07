@@ -16,11 +16,53 @@ export const templateStyles = {
   aquarell: { name: 'Rosé-Garten', paper: '#fff3f4', ink: '#57293e', accent: '#d596a7' },
   foto: { name: 'Fotokarte', paper: '#17352f', ink: '#fffaf1', accent: '#45635b' },
   festlich: { name: 'Festlich', paper: '#e9d8bd', ink: '#422d25', accent: '#fff8eb' },
+  zweiklang: { name: 'Zweiklang', paper: '#e6eedb', ink: '#18382a', accent: '#b7cca4' },
+  plakat: { name: 'Plakat', paper: '#f9e3be', ink: '#511d22', accent: '#ffd08a' },
+};
+
+export const styleDescriptions = {
+  botanisch: 'Salbeigrün mit seitlichen Linien',
+  klassisch: 'Zentrierter Satz und viel Weißraum',
+  modern: 'Linksbündig mit großem Titel',
+  nachtblau: 'Dunkelblau mit goldenen Sternen',
+  artdeco: 'Symmetrischer Rahmen mit Rauten',
+  aquarell: 'Rosé mit floralen Eckmotiven',
+  foto: 'Große Fläche für euer eigenes Bild',
+  festlich: 'Warmer Rahmen und klassische Serifenschrift',
+  zweiklang: 'Zweigeteilte Fläche mit versetztem Satz',
+  plakat: 'Großer Titel auf einem kontrastreichen Farbfeld',
 };
 
 export const saveDateFormats = { 'save-date': 'Save-the-Date (A6)', 'save-date-mobile': 'Save-the-Date (Handy)' };
 export const templateFormats = {
   a5: 'Einladung', ...saveDateFormats, card: 'Tischkarte', section: 'Sektionsschild', poster: 'A1-Platzübersicht', menu: 'Menükarte',
+};
+
+export const stationerySeries = {
+  modern: 'Magazin',
+  foto: 'Fotostrecke',
+  festlich: 'Festliche Papeterie',
+};
+export const stationeryFormats = ['save-date', 'a5', 'menu', 'card'];
+const seriesLayouts = {
+  modern: {
+    'save-date': { title: [9, 25, 82, 27], detail: [9, 58, 76, 26] },
+    a5: { title: [9, 18, 83, 32], detail: [9, 57, 78, 28] },
+    menu: { title: [9, 12, 72, 17], detail: [10, 34, 79, 58] },
+    card: { title: [10, 19, 77, 29], detail: [10, 55, 74, 22] },
+  },
+  foto: {
+    'save-date': { photo: [0, 0, 100, 54], title: [8, 63, 84, 15], detail: [8, 79, 84, 18] },
+    a5: { photo: [0, 0, 100, 59], title: [8, 62, 84, 16], detail: [8, 80, 84, 17] },
+    menu: { photo: [0, 0, 100, 34], title: [8, 37, 84, 13], detail: [8, 52, 84, 44] },
+    card: { photo: [0, 0, 40, 100], title: [45, 28, 48, 25], detail: [45, 58, 48, 27] },
+  },
+  festlich: {
+    'save-date': { title: [13, 30, 74, 19], detail: [16, 51, 68, 28] },
+    a5: { title: [13, 25, 74, 23], detail: [16, 50, 68, 27] },
+    menu: { title: [13, 15, 74, 14], detail: [16, 33, 68, 48] },
+    card: { title: [13, 23, 74, 25], detail: [16, 52, 68, 21] },
+  },
 };
 
 export function recommendedStyles(format) {
@@ -52,8 +94,11 @@ export function makeTemplate(style, format, id) {
     aquarell: { title: [22, 21, 69, 25], detail: [20, 49, 71, 33], align: 'right' },
     foto: { title: [7, 57, 86, 13], detail: [7, 71, 86, 27], align: 'left', font: 'sans', scale: .88 },
     festlich: { title: [15, 30, 70, 19], detail: [17, 51, 66, 31], font: 'times' },
+    zweiklang: { title: [7, 24, 58, 24], detail: [26, 54, 65, 34], font: 'sans', align: 'right' },
+    plakat: { title: [6, 24, 88, 23], detail: [8, 52, 83, 40], font: 'sans', align: 'left', scale: 1.24 },
   };
-  const layout = layouts[style];
+  const seriesFormat = format === 'save-date-mobile' ? 'save-date' : format;
+  const layout = { ...layouts[style], ...seriesLayouts[style]?.[seriesFormat] };
   const decoration = {
     botanisch: () => [element('shape', '', 9, 15, 5, 68, accent, 12), element('shape', '', 86, 15, 5, 68, accent, 12)],
     klassisch: () => [],
@@ -62,18 +107,21 @@ export function makeTemplate(style, format, id) {
     artdeco: () => [element('shape', '', 5, 10, 5, 80, accent, 12), element('shape', '', 90, 10, 5, 80, accent, 12),
       element('text', '◇ ◇ ◇', 27, 8, 46, 12, accent, 22), element('text', '◇ ◇ ◇', 27, 80, 46, 12, accent, 22)],
     aquarell: () => [element('text', '❧', 3, 5, 25, 25, accent, 57), element('text', '❧', 72, 75, 25, 24, accent, 57)],
-    foto: () => [{ ...element('shape', '', 0, 0, 100, 51, accent, 12), photoSlot: true }],
+    foto: () => [{ ...element('shape', '', ...(layout.photo ?? [0, 0, 100, 51]), accent, 12), photoSlot: true }],
     festlich: () => [element('shape', '', 6, 8, 88, 84, accent, 12),
       element('text', '❦', 36, 82, 28, 8, '#725136', 14)],
+    zweiklang: () => [element('shape', '', 0, 0, 53, 100, accent, 12)],
+    plakat: () => [element('shape', '', 0, 20, 100, 30, accent, 12)],
   };
   // Das A1-Schild zeigt diesen Bereich als flache Kopfzeile.
-  const titleSize = format === 'poster' ? 16 : wide ? 28 : format === 'menu' ? 29 : 38;
-  const detailSize = format === 'poster' ? 8 : format === 'menu' ? (style === 'foto' ? 10 : 14) : wide ? 14 : 19;
+  const titleSize = format === 'poster' ? 16 : style === 'foto' && format === 'card' ? 22 : wide ? 28 : format === 'menu' ? 29 : 38;
+  const detailSize = format === 'poster' ? 8 : format === 'menu' ? 14 : wide ? 14 : 19;
   return {
     id: id(), title: templateFormats[format] + ' · ' + name, format, background: paper,
     ...(layout.font ? { font: layout.font } : {}),
     elements: [...decoration[style](),
-      ...(saveDate ? [text('SAVE THE DATE', style === 'foto' ? [7, 52, 65, 6] : [15, 12, 65, 11], 11, layout.align)] : []),
+      ...(saveDate ? [text('SAVE THE DATE', style === 'foto' ? [8, 55, 65, 7] :
+        style === 'modern' ? [9, 13, 65, 9] : [15, 12, 65, 11], 11, layout.align)] : []),
       text(main, layout.title, Math.round(titleSize * (layout.scale ?? 1)), layout.align),
       text(detail, layout.detail, detailSize, layout.align)],
   };

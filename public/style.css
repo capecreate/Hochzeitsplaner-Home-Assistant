@@ -185,16 +185,36 @@ tbody th .actions { margin-top: .5rem; }
 .seat-poster .poster-board { width: 100%; box-shadow: none; break-inside: avoid; }
 .template-gallery { margin-bottom: 1.4rem; }
 .template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .9rem; }
+.template-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+.template-comparison .board { width: min(100%, 19rem); }
+.stationery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.stationery-grid article { min-width: 0; }
+.stationery-grid .board { width: min(100%, 10rem); }
+form:has(.series-gray:checked) .stationery-grid .board { filter: grayscale(1); }
+.quick-save, .quick-preview { display: none; }
 .template-tile .bar { margin: 0; }
+.template-tile .actions { margin-top: auto; }
+.template-tile p { margin: .25rem 0 0; }
 .template-preview { display: grid; place-items: center; padding: 1rem; min-height: 12rem; background: #f0eee7; border-radius: .65rem; }
 .template-preview .board { width: min(100%, 14rem); }
-.design-details { border-top: 1px solid var(--line); padding-block: .65rem; }
-.design-details summary { cursor: pointer; }
-.design-details[open] summary { margin-bottom: .75rem; }
+.design-details, .design-settings { border-top: 1px solid var(--line); padding-block: .65rem; }
+.design-details summary, .design-settings summary { cursor: pointer; }
+.design-details[open] summary, .design-settings[open] summary { margin-bottom: .75rem; }
 .template-preview .card-board, .template-preview .section-board, .template-preview .poster-board { width: min(100%, 16rem); }
 .personal-card-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
 .personal-card-sheet .card-board { width: 100%; }
 @media screen and (max-width: 850px) {
+  .template-comparison, .stationery-grid { grid-template-columns: minmax(0, 1fr); }
+  .quick-preview {
+    display: block; position: sticky; top: 0; z-index: 3; padding-block: .4rem;
+    background: var(--paper, #fffdf7); border-bottom: 1px solid var(--line); pointer-events: none;
+  }
+  .quick-preview .board { width: min(100%, 4.5rem); }
+  .quick-save {
+    display: flex; position: sticky; bottom: 0; z-index: 4; justify-content: flex-end;
+    background: var(--paper, #fffdf7); padding: .5rem .3rem max(.5rem, env(safe-area-inset-bottom));
+  }
+  .quick-save button { width: 100%; }
   .sidebar { position: static; width: auto; padding: .7rem 1rem; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   .sidebar-header .brand { min-width: 0; overflow-wrap: anywhere; }
   .nav-toggle { display: inline-flex; flex: none; }
@@ -236,6 +256,7 @@ tbody th .actions { margin-top: .5rem; }
   #print-area { display: block; }
   #print-area .schedule-item { grid-template-columns: 4.5rem minmax(0, 1fr); }
   #print-area .board { width: 100%; box-shadow: none; print-color-adjust: exact; }
+  #print-area .photo-placeholder { visibility: hidden; }
   #print-area .single-design .board { max-height: calc(var(--print-height) - .25mm); }
   #print-area .seat-poster { font-size: 19pt; print-color-adjust: exact; }
   #print-area .seat-poster .poster-board { width: 100%; }
