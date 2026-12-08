@@ -68,7 +68,7 @@ export function validate(state) {
       !unique(state.tasks, t => field(t.title, 240) && field(t.category, 100) && typeof t.done === 'boolean' &&
         (t.suggestion === undefined || id(t.suggestion)) &&
         date(t.due) && string(t.owner, 160) && Array.isArray(t.documents) && t.documents.every(d => state.documents.some(entry => entry.id === d))) ||
-      !unique(state.designs, d => field(d.title, 160) && (['a5', 'a4', 'a1', 'card', 'section', 'poster', 'menu'].includes(d.format) ||
+      !unique(state.designs, d => field(d.title, 160) && (['a5', 'a4', 'a1', 'card', 'section', 'poster', 'menu', 'timeline'].includes(d.format) ||
         Object.hasOwn(saveDateFormats, d.format)) &&
         (d.font === undefined || Object.hasOwn(fonts, d.font)) &&
         (d.emblemPosition === undefined || Object.hasOwn(emblemPositions, d.emblemPosition)) &&

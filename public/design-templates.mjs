@@ -4,10 +4,11 @@ export const posterFields = { ...invitationFields, Ueberschrift: 'Findet euren P
 
 export function profileFields(profile) {
   const date = profile.date ? profile.date.split('-').reverse().join('.') : profile.year;
-  return { Brautleute: profile.names, Location: profile.venue, Jahr: profile.year, Datum: date };
+  return { Brautleute: profile.names, Location: profile.venue, Jahr: profile.year, Datum: date,
+    Datumsband: date.replaceAll('.', '\n') };
 }
 
-export const templateStyles = {
+const retainedStyles = {
   botanisch: { name: 'Botanisch', paper: '#edf1e8', ink: '#294435', accent: '#a5b599' },
   klassisch: { name: 'Klassisch', paper: '#fbf4e7', ink: '#63482e', accent: '#b89260' },
   modern: { name: 'Magazin', paper: '#f5eaed', ink: '#452f3e', accent: '#bd879a' },
@@ -29,8 +30,30 @@ export const templateStyles = {
   stempel: { name: 'Poststempel', paper: '#fff3de', ink: '#532a24', accent: '#ddab92' },
   promenade: { name: 'Promenade', paper: '#eef0d7', ink: '#344425', accent: '#b9c68a' },
 };
+// Name, Papier, Text, Akzent, Titelbox, Detailbox, Ausrichtung, Schmuckmotiv und Position.
+const newSets = {
+  olive: ['Olivenzweig','#f7f1e4','#313e2b','#819073',[15,27,70,26],[18,57,64,28],'','❧',[4,67,28,25]],
+  eukalyptus: ['Eukalyptus','#f2f4eb','#29443b','#9bac9a',[20,24,71,24],[24,53,64,34],'right','❦',[1,55,23,35]],
+  wildblumen: ['Wildblumen','#fff8ea','#514426','#b28758',[12,25,76,27],[15,55,68,31],'','✿  ❀  ✿',[8,86,84,12]],
+  pergament: ['Pergament','#eee6d4','#473b32','#faf4e9',[14,26,72,24],[20,55,60,30],'','◇',[38,84,24,12]],
+  wachssiegel: ['Wachssiegel','#faf1e6','#532d25','#944939',[13,25,74,27],[16,57,68,29],'','✦',[43,83,14,13]],
+  baumwolle: ['Baumwollpapier','#faf9f2','#423d34','#bfb49d',[11,29,78,23],[16,56,68,34],'left','·  ·  ·',[11,81,35,12]],
+  datumsband: ['Datumsband','#f1f0e5','#28352d','#b8c0a3',[31,26,62,23],[34,54,59,32],'left','',[0,0,24,100]],
+  kalenderblatt: ['Kalenderblatt','#fff8ef','#5c3635','#dab4a2',[16,21,68,29],[20,57,60,34],'','·  ·  ·  ·',[15,49,70,7]],
+  baendchen: ['Bändchen','#f6eddb','#594533','#bca17c',[13,32,74,21],[14,60,72,28],'','◇',[27,20,46,9]],
+  kalligrafie: ['Kalligrafie','#fff9ed','#352925','#a48177',[9,23,82,28],[20,55,71,29],'right','❧',[31,81,38,12]],
+  feinersatz: ['Feiner Satz','#e9e6d9','#3a332a','#a39379',[17,25,66,21],[17,49,66,40],'left','—',[17,83,32,9]],
+  schwarzcreme: ['Schwarz & Creme','#fbf7ee','#221d1a','#2e2825',[12,23,80,21],[13,50,73,40],'left','',[0,13,6,74]],
+  zeitlinie: ['Zeitlinie','#ebece0','#343a2e','#899077',[16,21,73,22],[22,52,65,41],'left','⋮',[10,44,12,43]],
+  naturpapier: ['Naturpapier','#e7d5be','#4c352a','#ae8c70',[17,23,66,20],[18,45,63,44],'left','◇  ◇',[23,84,54,11]],
+  leinentinte: ['Leinen & Tinte','#e8e3d8','#303b48','#8795a4',[20,18,70,24],[20,46,70,45],'left','✧',[5,28,13,21]],
+};
+export const templateStyles = {
+  ...Object.fromEntries(['botanisch', 'klassisch', 'foto', 'festlich', 'leinen'].map(key => [key, retainedStyles[key]])),
+  ...Object.fromEntries(Object.entries(newSets).map(([key, [name, paper, ink, accent]]) => [key, { name, paper, ink, accent }])),
+};
 
-export const styleDescriptions = {
+const descriptions = {
   botanisch: 'Salbeigrün mit seitlichen Linien',
   klassisch: 'Zentrierter Satz und viel Weißraum',
   modern: 'Linksbündig mit großem Titel',
@@ -52,15 +75,24 @@ export const styleDescriptions = {
   stempel: 'Briefmarkenmotiv mit linksbündigem Satz',
   promenade: 'Zentrierte Karte mit botanischem Abschluss',
 };
+export const styleDescriptions = {
+  ...descriptions,
+  olive: 'Olivenmotiv auf warmem Creme', eukalyptus: 'Grüne Ränder mit asymmetrischem Satz', wildblumen: 'Kleine Blüten und warmer Papierton',
+  pergament: 'Heller Papierbogen mit feinem Abschluss', wachssiegel: 'Bordeauxfarbenes Siegelmotiv', baumwolle: 'Naturweiß mit viel freier Fläche',
+  datumsband: 'Vertikales Datumsband', kalenderblatt: 'Reduziertes Kalenderblatt', baendchen: 'Geometrisches Bändchenmotiv',
+  kalligrafie: 'Kursivschrift mit geschwungenem Schmuck', feinersatz: 'Schlichte Satzkante und feine Serifenschrift',
+  schwarzcreme: 'Kontrastreicher Satz mit schwarzer Seitenleiste', zeitlinie: 'Schlichte Markierungen entlang des Ablaufs',
+  naturpapier: 'Warmer Kartonton mit dezenten Rauten', leinentinte: 'Tintenblaue Akzente auf Leinenton',
+};
 
 export const saveDateFormats = { 'save-date': 'Save-the-Date (A6)', 'save-date-mobile': 'Save-the-Date (Handy)' };
 export const templateFormats = {
-  a5: 'Einladung', ...saveDateFormats, card: 'Tischkarte', section: 'Sektionsschild', poster: 'A1-Platzübersicht', menu: 'Menükarte',
+  a5: 'Einladung', ...saveDateFormats, card: 'Tischkarte', section: 'Sektionsschild', poster: 'A1-Platzübersicht', menu: 'Menükarte', timeline: 'Ablaufkarte',
 };
 
 export const stationerySeries = Object.fromEntries(Object.entries(templateStyles).map(([key, { name }]) =>
   [key, key === 'foto' ? 'Fotostrecke' : key === 'festlich' ? 'Festliche Papeterie' : name]));
-export const stationeryFormats = ['save-date', 'a5', 'menu', 'card'];
+export const stationeryFormats = ['save-date', 'a5', 'menu', 'card', 'timeline'];
 const seriesLayouts = {
   modern: {
     'save-date': { title: [9, 25, 82, 27], detail: [9, 58, 76, 26] },
@@ -82,14 +114,8 @@ const seriesLayouts = {
   },
 };
 
-export function recommendedStyles(format) {
-  if (Object.hasOwn(saveDateFormats, format) || format === 'a5') return ['modern', 'foto', 'festlich'];
-  if (format === 'menu') return ['festlich', 'nachtblau', 'modern'];
-  return ['klassisch', 'festlich', 'modern'];
-}
-
-export function makeTemplate(style, format, id) {
-  const { paper, ink, accent, name } = templateStyles[style];
+export function makeTemplate(style, format, id, schedule = []) {
+  const { paper, ink, accent, name } = templateStyles[style] ?? retainedStyles[style];
   const saveDate = Object.hasOwn(saveDateFormats, format);
   const wide = ['poster', 'section', 'card'].includes(format);
   const title = format === 'menu' ? 'Menü' : format === 'poster' ? '{{Ueberschrift}}' : format === 'card' ? '{{Gastname}}' : format === 'section' ? '{{Sektion}}' : '{{Brautleute}}';
@@ -99,8 +125,9 @@ export function makeTemplate(style, format, id) {
   const text = (content, box, size, align) => ({
     ...element('text', content, ...box, ink, size), ...(align ? { align } : {}),
   });
-  const main = saveDate ? '{{Datum}}' : title;
-  const detail = saveDate ? '{{Brautleute}}\nEinladung folgt' : format === 'menu' ?
+  const dateStrip = saveDate && style === 'datumsband';
+  const main = dateStrip ? '{{Brautleute}}' : saveDate ? '{{Datum}}' : title;
+  const detail = dateStrip ? '{{Location}}\nEinladung folgt' : saveDate ? '{{Brautleute}}\nEinladung folgt' : format === 'menu' ?
     'Vorspeise\nSaisonaler Salat\n\nHauptgang\nGericht nach Wahl\n\nDessert\nHochzeitstorte' : subtitle;
   const layouts = {
     botanisch: { title: [19, 26, 62, 25], detail: [21, 54, 58, 31] },
@@ -125,7 +152,9 @@ export function makeTemplate(style, format, id) {
     promenade: { title: [16, 23, 68, 20], detail: [18, 48, 64, 34], font: 'times' },
   };
   const seriesFormat = format === 'save-date-mobile' ? 'save-date' : format;
-  const layout = { ...layouts[style], ...seriesLayouts[style]?.[seriesFormat] };
+  const custom = newSets[style];
+  const layout = custom ? { title: custom[4], detail: custom[5], align: custom[6], font: style === 'kalligrafie' ? 'script' : 'times' } :
+    { ...layouts[style], ...seriesLayouts[style]?.[seriesFormat] };
   const decoration = {
     botanisch: () => [element('shape', '', 9, 15, 5, 68, accent, 12), element('shape', '', 86, 15, 5, 68, accent, 12)],
     klassisch: () => [],
@@ -153,12 +182,38 @@ export function makeTemplate(style, format, id) {
   // Das A1-Schild zeigt diesen Bereich als flache Kopfzeile.
   const titleSize = format === 'poster' ? 16 : style === 'foto' && format === 'card' ? 22 : wide ? 28 : format === 'menu' ? 29 : 38;
   const detailSize = format === 'poster' ? 8 : format === 'menu' ? 14 : wide ? 14 : 19;
+  const ornaments = custom ? [
+    custom[7] ? element('text', custom[7], ...custom[8], accent, 26) : element('shape', '', ...custom[8], accent, 12),
+    ...(['pergament', 'baendchen', 'kalenderblatt'].includes(style) ? [element('shape', '', 8, 12, 84, 5, accent, 12)] : []),
+  ] : decoration[style]();
+  if (format === 'timeline') {
+    const markers = ['◇', '✧', '○', '❧', '♫', '✦', '♡'];
+    const slots = schedule.slice(0, 7);
+    return {
+      id: id(), title: templateFormats[format] + ' · ' + name, format, background: paper, font: layout.font ?? 'serif',
+      elements: [
+        element('shape', '', 18, 30, 5, 56, accent, 12),
+        text('Unser Hochzeitstag', [layout.title[0], 10 + Math.floor(layout.title[1] / 6), layout.title[2], 16], 30, layout.align),
+        ...(custom?.[7] ? [element('text', custom[7], 10, 3, 25, 8, accent, 21)] : []),
+        ...slots.flatMap((event, index) => {
+          const y = 31 + index * 8;
+          return [text(markers[index], [7, y, 10, 8], 17), text(event.time + (event.nextDay ? '*' : ''), [26, y, 17, 8], 14, 'left'),
+            text(event.title, [45, y, 49, 8], 14, 'left')];
+        }),
+        ...(!slots.length ? [text('Noch keine Programmpunkte eingetragen', [26, 34, 65, 20], 16, 'left')] : []),
+        ...(schedule.length > 7 || slots.some(event => event.nextDay) ?
+          [text([slots.some(event => event.nextDay) ? '* Am Folgetag' : '', schedule.length > 7 ? 'Weitere Punkte im Tagesablauf' : ''].filter(Boolean).join(' · '),
+            [12, 91, 76, 8], 12)] : []),
+      ],
+    };
+  }
   return {
     id: id(), title: templateFormats[format] + ' · ' + name, format, background: paper,
     ...(layout.font ? { font: layout.font } : {}),
-    elements: [...decoration[style](),
+    elements: [...ornaments,
       ...(saveDate ? [text('SAVE THE DATE', style === 'foto' ? [8, 55, 65, 7] :
-        style === 'modern' ? [9, 13, 65, 9] : [15, 12, 65, 11], 11, layout.align)] : []),
+        dateStrip ? [31, 14, 55, 9] : style === 'modern' ? [9, 13, 65, 9] : [15, 12, 65, 11], 11, layout.align)] : []),
+      ...(dateStrip ? [text('{{Datumsband}}', [2, 20, 20, 58], 31)] : []),
       text(main, layout.title, Math.round(titleSize * (layout.scale ?? 1)), layout.align),
       text(detail, layout.detail, detailSize, layout.align)],
   };

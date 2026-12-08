@@ -4,15 +4,15 @@ import { prepareGuests, readGuestFile } from './guest-import.mjs';
 import { createBudget } from './budget.js';
 import { invoiceBalance } from './budget-model.mjs';
 import { cardFields, cardText } from './cards.mjs';
-import { makeTemplate, posterFields, profileFields, recommendedStyles, saveDateFormats, sectionFields, stationeryFormats, stationerySeries,
-  styleDescriptions, templateFormats, templateStyles } from './design-templates.mjs';
+import { makeTemplate, posterFields, profileFields, saveDateFormats, sectionFields, stationeryFormats, stationerySeries,
+  styleDescriptions, templateFormats } from './design-templates.mjs';
 import { alignElement, emblemOverlapsContent, layerIndex, transformElement } from './design-editor.mjs';
-import { applyWeddingStyle, defaultStyle, emblemMarkup, emblemPositions, emblems, fonts, weddingPalettes } from './wedding-style.mjs';
+import { defaultStyle, emblemMarkup, emblemPositions, emblems, fonts } from './wedding-style.mjs';
 import { archiveZip, documentBytes } from './archive.mjs';
 import { confirmedMenus, filterGuests } from './guest-responses.mjs';
 import { addSuggestions, availableSuggestions, timelySuggestions } from './checklist.mjs';
 import { createWeddingDay, emptyWeddingDay } from './wedding-day.mjs';
-import { createSchedule } from './schedule.mjs';
+import { createSchedule, orderEvents } from './schedule.mjs';
 import { createEventPrep } from './event-prep.mjs';
 import { createGuestLinks } from './guest-links.mjs';
 import { localId as uid } from './local-id.mjs';
@@ -30,9 +30,9 @@ const planningPages = ['tasks', 'budget', 'documents', 'wedding-day', 'schedule'
 const guestPages = ['guests', 'seating'];
 const groups = { day: 'Tagesgast', evening: 'Abendgast' };
 const responses = { pending: 'Offen', yes: 'Zugesagt', no: 'Abgesagt' };
-const formats = { a5: 'A5', a4: 'A4', a1: 'A1', ...saveDateFormats, card: 'Tischkarte (85 × 55 mm)', section: 'Sektionsschild (A4 quer)', poster: 'A1-Platzübersicht', menu: 'Menükarte (A5)' };
+const formats = { a5: 'A5', a4: 'A4', a1: 'A1', ...saveDateFormats, card: 'Tischkarte (85 × 55 mm)', section: 'Sektionsschild (A4 quer)', poster: 'A1-Platzübersicht', menu: 'Menükarte (A5)', timeline: 'Ablaufkarte (A5)' };
 const printSizes = { a5: '148mm 210mm', a4: '210mm 297mm', a1: '594mm 841mm', 'save-date': '105mm 148mm',
-  'save-date-mobile': '108mm 135mm', card: '85mm 55mm', section: '297mm 210mm', menu: '148mm 210mm' };
+  'save-date-mobile': '108mm 135mm', card: '85mm 55mm', section: '297mm 210mm', menu: '148mm 210mm', timeline: '148mm 210mm' };
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const api = (path, options) => fetch(new URL('./api/' + path, import.meta.url), options);
 const todayFormat = value => value ? new Date(value + 'T12:00:00').toLocaleDateString('de-AT') : '';
@@ -53,8 +53,8 @@ let realState;
 let changingMode = false;
 let responseFilter = '';
 let galleryFormat = 'a5';
-let showAllTemplates = true;
-let stationeryChoice = 'modern';
+
+let stationeryChoice = 'botanisch';
 let draftTimer;
 let focusGuestSearch = false;
 const draftStorageKey = 'hochzeitsplaner:zwischenstand';
@@ -91,8 +91,8 @@ function clearDraftBackup(id) {
     if (recoverableDraft()?.model?.id === id) sessionStorage.removeItem(draftStorageKey);
   } catch { /* Der Browser kann den Tab-Speicher sperren. */ }
 }
-const comparison = new Set();
-let showComparison = false;
+
+
 const undoStack = [];
 let pointerEdit;
 let fieldEdit;
@@ -471,87 +471,39 @@ function refreshEmblemWarning() {
   if (preview) preview.innerHTML = board(draft, false);
 }
 
+function templateFor(style, format) {
+  return makeTemplate(style, format, uid, orderEvents(state.schedule));
+}
+
 function templateGallery() {
-  const recommended = recommendedStyles(galleryFormat);
-  const styles = [...new Set([...recommended, ...(showAllTemplates ? Object.keys(templateStyles) : comparison)])];
-  const tiles = styles.map(key => {
-    const style = templateStyles[key];
-    return '<article class="card template-tile stack"><div class="template-preview" aria-hidden="true">' +
-      board(makeTemplate(key, galleryFormat, uid), false) +
-      '</div><div><h3>' + style.name + '</h3><p class="muted">' + styleDescriptions[key] + '</p></div>' +
-      '<div class="actions"><button type="button" data-action="preview-template:' + key + '" aria-label="Vorschau für ' +
-      html(style.name) + '">Vorschau</button><button type="button" class="primary" data-action="use-template:' + key +
-      '" aria-label="' + html(style.name) + ' verwenden">Verwenden</button>' +
-      '<button type="button" aria-pressed="' + comparison.has(key) + '" data-action="mark-template:' + key +
-      '" aria-label="' + html(style.name) + ' zum Vergleich vormerken">Merken</button></div></article>';
-  }).join('');
-  return '<section class="stack template-gallery"><div class="bar"><h2>Neu aus Vorlage</h2><div class="actions">' +
-    button('Leerer Entwurf', 'new-design') + '</div></div><div class="bar">' +
-    select('Kartentyp', 'gallery-format', templateFormats, galleryFormat) +
-    button(showAllTemplates ? 'Nur Empfehlungen anzeigen' : 'Alle ' + Object.keys(templateStyles).length + ' Vorlagen anzeigen', 'toggle-templates') +
-    '</div><div class="actions"><button type="button" data-action="compare-templates" aria-expanded="' + showComparison + '"' +
-    (comparison.size !== 2 ? ' disabled' : '') + '>' + (showComparison ? 'Vergleich schließen' : 'Zwei Vorlagen vergleichen') +
-    ' (' + comparison.size + '/2)</button></div>' +
-    (showComparison ? '<section class="stack" id="template-comparison" tabindex="-1"><h3>Vorlagenvergleich</h3><div class="template-comparison">' +
-      [...comparison].map(key => '<article class="card stack"><h4>' + templateStyles[key].name +
-      '</h4>' + board(makeTemplate(key, galleryFormat, uid), false) + button('Vorlage verwenden', 'use-template:' + key, 'primary') +
-      '</article>').join('') + '</div></section>' : '') + '<div class="template-grid">' + tiles + '</div></section>';
+  const tiles = Object.entries(stationerySeries).map(([key, name]) =>
+    '<article class="card template-tile stack"><div class="template-preview" aria-hidden="true">' +
+    board(templateFor(key, galleryFormat), false) + '</div><button type="button" class="template-select" data-action="stationery-series:' + key +
+    '"><strong>' + html(name) + '</strong><span class="muted">' + html(styleDescriptions[key]) + '</span></button></article>'
+  ).join('');
+  return '<section class="stack template-gallery"><div class="bar"><h2>Papeterie auswählen</h2>' +
+    button('Emblem wählen', 'wedding-style') + '</div><div class="bar">' +
+    select('Kartentyp in der Galerie', 'gallery-format', templateFormats, galleryFormat) +
+    button('Leerer Entwurf', 'new-design') + '</div><div class="template-grid">' + tiles + '</div></section>';
 }
 
 function styleForm() {
-  const style = state.weddingStyle;
-  modal('Hochzeitsstil', '<div class="wedding-style-preview" aria-label="Stilvorschau"></div>' +
-    '<fieldset><legend>Emblem</legend><div class="emblem-options">' + Object.entries(emblems).map(([id, label]) =>
-    '<label><input type="radio" name="emblem" value="' + id + '"' + (style.emblem === id ? ' checked' : '') +
-    '>' + emblemMarkup(id, state.profile.names) + '<span>' + label + '</span></label>').join('') + '</div></fieldset>' +
-    select('Farbpalette', 'palette', { '': 'Eigene Farben', ...Object.fromEntries(Object.entries(weddingPalettes).map(([key, value]) => [key, value.name])) }, '') +
-    select('Gemeinsame Schrift', 'font', fonts, style.font) +
-    '<details class="design-settings"><summary>Farben einzeln anpassen</summary><div class="stack">' +
-    input('Papierfarbe', 'paper', style.paper, 'color') + input('Textfarbe', 'ink', style.ink, 'color') +
-    input('Akzentfarbe', 'accent', style.accent, 'color') + '</div></details>' +
-    '<p class="muted">Nach dem Speichern gilt das Emblem für die App und Drucksachen.</p>' +
-    select('Nach dem Speichern', 'continue-series', { '': 'Zurück zur Gestaltung',
-      ...Object.fromEntries(Object.entries(stationerySeries).map(([id, name]) => [id, name + ' vergleichen'])) }, ''),
-  async form => {
-    await save(next => { next.weddingStyle = Object.fromEntries(Object.keys(defaultStyle).map(key => [key, form.get(key)])); });
-    const series = form.get('continue-series');
-    if (Object.hasOwn(stationerySeries, series)) return () => {
-      stationeryChoice = series;
-      actions['compare-wedding-style']();
-    };
-  });
-  const form = dialog.querySelector('form');
-  const preview = form.querySelector('.wedding-style-preview');
-  const colors = ['paper', 'ink', 'accent'];
-  const currentPalette = () => Object.keys(weddingPalettes).find(key =>
-    colors.every(color => weddingPalettes[key][color] === form.elements[color].value)) ?? '';
-  function updatePreview(event) {
-    if (event?.target.name === 'palette' && Object.hasOwn(weddingPalettes, event.target.value)) {
-      const palette = weddingPalettes[event.target.value];
-      colors.forEach(color => { form.elements[color].value = palette[color]; });
-    } else if (event?.target.name !== 'palette') form.elements.palette.value = currentPalette();
-    preview.style.backgroundColor = form.elements.paper.value;
-    preview.style.color = form.elements.ink.value;
-    preview.style.borderColor = form.elements.accent.value;
-    preview.style.fontFamily = fonts[form.elements.font.value] + (form.elements.font.value === 'sans' ? ', sans-serif' : ', serif');
-    if (form.elements.font.value === 'sans') preview.style.fontFamily = 'system-ui, sans-serif';
-    preview.innerHTML = emblemMarkup(form.elements.emblem.value, state.profile.names) + '<strong>' + html(state.profile.names) + '</strong>';
-  }
-  form.addEventListener('input', updatePreview);
-  updatePreview();
+  modal('Emblem wählen', '<fieldset><legend>Eure Initialen</legend><div class="emblem-options">' + Object.entries(emblems).map(([id, label]) =>
+    '<label><input type="radio" name="emblem" value="' + id + '"' + (state.weddingStyle.emblem === id ? ' checked' : '') +
+    '>' + emblemMarkup(id, state.profile.names) + '<span>' + html(label) + '</span></label>').join('') + '</div></fieldset>' +
+    '<p class="muted">Das Emblem erscheint auf euren Vorschauen und Drucksachen.</p>',
+    form => save(next => { next.weddingStyle.emblem = form.get('emblem'); }), 'Emblem speichern');
 }
 
 function designs() {
   if (!draft) return intro('Gestaltung', 'Entwirf Einladungen und Drucksachen oder arbeite an einem gespeicherten Design weiter.') +
-    '<section class="card stack"><div class="bar"><h2>Eigene Entwürfe</h2>' + button('Hochzeitsstil', 'wedding-style') + '</div>' +
+    '<section class="card stack"><div class="bar"><h2>Eigene Entwürfe</h2>' + '</div>' +
     (!demo && recoverableDraft() ? '<div>' + button('Zwischenstand fortsetzen', 'recover-design') + '</div>' : '') +
     (state.designs.length ? state.designs.map(d => '<div class="row"><div><strong>' + html(d.title) + '</strong><small class="muted">' +
       formats[d.format] + '</small></div>' + button('Öffnen', 'open-design:' + d.id) + button('Duplizieren', 'duplicate-design:' + d.id) +
       button('Löschen', 'del-design:' + d.id) + '</div>').join('') :
       '<p class="muted">Deine gespeicherten Entwürfe erscheinen hier.</p>') + '</section>' +
-    '<section class="card stack"><h2>Papeterie-Sets</h2><div class="stationery-picker">' +
-    select('Stil', 'stationery-style', stationerySeries, stationeryChoice) + button('Set ansehen', 'stationery-series') +
-    '</div></section>' + templateGallery();
+    templateGallery();
   const e = draft.elements.find(item => item.id === selected);
   const designSettingsOpen = main.querySelector('.design-settings[open]')?.dataset.design === draft.id;
   const textControls = draft.elements.filter(item => item.kind === 'text').map(item =>
@@ -575,7 +527,7 @@ function designs() {
     select('Emblemposition', 'design-emblem-position', emblemPositions, draft.emblemPosition ?? 'top-right') +
     '<p class="room-warning" id="emblem-warning" role="status"' + (emblemOverlapsContent(draft) ? '' : ' hidden') +
     '>Das Emblem überlappt den Rahmen eines Texts oder Bilds. Prüfe den Entwurf oder wechsle die Ecke.</p>' +
-    button('Hochzeitsstil anwenden', 'apply-style') + '</div></details>' +
+    '</div></details>' +
     (draft.format === 'poster' ? '<p class="muted">Hier gestaltest du den Kopfbereich. Der Namensindex wird beim Drucken aus der Sitzplanung darunter ergänzt.</p>' : '') +
     (draft.format === 'save-date-mobile' ? '<p class="muted">Speichere die Hochformatkarte über Drucken / PDF und teile die PDF-Datei am Handy.</p>' : '') +
     (Object.hasOwn(saveDateFormats, draft.format) && !state.profile.date ?
@@ -702,7 +654,7 @@ const actions = {
   },
   'open-pending-guests': () => { filter = group = ''; responseFilter = 'pending'; location.hash = 'guests'; },
   'open-save-date': () => {
-    galleryFormat = 'save-date'; showAllTemplates = false; comparison.clear(); showComparison = false;
+    galleryFormat = 'save-date';
     location.hash = 'designs';
   },
   'suggest-save-date': () => taskSuggestions('save-the-date'),
@@ -784,62 +736,26 @@ const actions = {
   },
   'del-doc': id => remove('documents', id, state.documents.find(d => d.id === id).name),
   'new-design': () => openDraft({ id: uid(), title: 'Neuer Entwurf', format: galleryFormat, background: '#fbf7ed', elements: [] }),
-  'toggle-templates': () => { showAllTemplates = !showAllTemplates; render(); main.querySelector('[data-action="toggle-templates"]')?.focus(); },
-  'mark-template': style => {
-    if (comparison.has(style)) { comparison.delete(style); showComparison = false; }
-    else if (comparison.size < 2) comparison.add(style);
-    else { notice('Entferne zuerst eine der beiden vorgemerkten Vorlagen.'); return; }
-    render();
-    main.querySelector('[data-action="mark-template:' + style + '"]')?.focus();
-  },
-  'compare-templates': () => {
-    if (comparison.size !== 2) return;
-    showComparison = !showComparison;
-    render();
-    (main.querySelector('#template-comparison') ?? main.querySelector('[data-action="compare-templates"]'))?.focus();
-  },
-  'use-template': style => openDraft(makeTemplate(style, galleryFormat, uid)),
-  'stationery-series': () => {
-    const style = stationeryChoice;
-    const cards = stationeryFormats.map(format => '<article class="card stack"><h3>' + templateFormats[format] + '</h3>' +
-      board(makeTemplate(style, format, uid), false) +
-      button(templateFormats[format] + ' verwenden', 'use-series-card:' + style + '/' + format) + '</article>').join('');
+  'stationery-series': style => {
+    stationeryChoice = style;
+    const visibleFormats = [...new Set([galleryFormat, ...stationeryFormats])];
+    const cards = visibleFormats.map(format => '<article class="card stack"><h3>' + templateFormats[format] + '</h3>' +
+      board(templateFor(style, format), false) +
+      button(templateFormats[format] + ' bearbeiten', 'use-series-card:' + style + '/' + format) + '</article>').join('');
     modal(stationerySeries[style], '<p class="muted">' + html(styleDescriptions[style]) + '</p>' +
-      button('Ganzes Set vorbereiten', 'prepare-series') + button('Mit Hochzeitsstil vergleichen', 'compare-wedding-style') +
-      '<label class="check"><input type="checkbox" class="series-gray"> In Graustufen ansehen</label>' +
+      '<div class="actions">' + button('Ganzes Set anlegen', 'prepare-series') + '</div>' +
       '<div class="stationery-grid">' + cards + '</div>', () => {}, 'Schließen');
   },
-  'compare-wedding-style': () => {
+  'prepare-series': () => {
     const style = stationeryChoice;
-    if (dialog.open) dialog.close();
-    modal(stationerySeries[style] + ' vergleichen',
-      select('Karte', 'style-comparison-format', Object.fromEntries(stationeryFormats.map(format => [format, templateFormats[format]])), 'save-date') +
-      '<div class="template-comparison style-comparison"></div>' +
-      '<p class="muted">Die Farben und die Schrift werden nur für neue Entwürfe übernommen. Das gespeicherte Emblem gilt in beiden Vorschauen.</p>',
-    () => () => actions['prepare-series']('wedding-style'), 'Neues Set mit Hochzeitsstil vorbereiten');
-    const picker = dialog.querySelector('[name="style-comparison-format"]');
-    function updateComparison() {
-      const original = makeTemplate(style, picker.value, uid);
-      const styled = structuredClone(original);
-      applyWeddingStyle(styled, state.weddingStyle);
-      dialog.querySelector('.style-comparison').innerHTML =
-        '<section class="stack"><h3>Vorlage</h3>' + board(original, false) + '</section>' +
-        '<section class="stack"><h3>Mit Hochzeitsstil</h3>' + board(styled, false) + '</section>';
-    }
-    picker.addEventListener('change', updateComparison);
-    updateComparison();
-  },
-  'prepare-series': mode => {
-    const style = stationeryChoice;
-    const useWeddingStyle = mode === 'wedding-style';
+
     const profile = state.profile;
     if (dialog.open) dialog.close();
     modal('Set vorbereiten', '<p>' + html(profile.names) + ' · ' + html(profile.date ? todayFormat(profile.date) : profile.year) +
       '</p><p class="muted">Die Karten verwenden die Namen, das Datum und das Emblem aus dem Hochzeitsprofil.</p>' +
-      (useWeddingStyle ? '<p>Gemeinsame Farben und Schrift werden auf alle vier Karten angewendet.</p>' : '') +
-      button('Hochzeitsprofil bearbeiten', useWeddingStyle ? 'series-profile:wedding-style' : 'series-profile') +
+      button('Hochzeitsprofil bearbeiten', 'series-profile') +
       (style === 'foto' ? '<label>Ein Foto für alle Karten (optional, bis 2 MB)<input type="file" name="series-photo" accept="image/png,image/jpeg,image/webp"></label>' : '') +
-      '<p>Save-the-Date, Einladung, Menükarte und Tischkarte werden als neue Entwürfe gespeichert.</p>',
+      '<p>Save-the-Date, Einladung, Menükarte, Tischkarte und Ablaufkarte werden als neue Entwürfe gespeichert.</p>',
     async form => {
       const photo = form.get('series-photo');
       let content = '';
@@ -847,26 +763,19 @@ const actions = {
         if (!['image/png', 'image/jpeg', 'image/webp'].includes(photo.type)) throw new Error('Wähle ein geeignetes Foto aus.');
         content = await readData(photo, 2 * 1024 * 1024);
       }
-      const cards = stationeryFormats.map(format => makeTemplate(style, format, uid));
-      if (useWeddingStyle) cards.forEach(card => applyWeddingStyle(card, state.weddingStyle));
-      if (content) cards.forEach(card => Object.assign(card.elements.find(element => element.photoSlot), { kind: 'image', content }));
-      await save(next => { next.designs.push(...cards); }, 'Vier Karten als eigene Entwürfe gespeichert.');
+      const cards = stationeryFormats.map(format => templateFor(style, format));
+      if (content) cards.flatMap(card => card.elements.filter(element => element.photoSlot)).forEach(slot => Object.assign(slot, { kind: 'image', content }));
+      await save(next => { next.designs.push(...cards); }, 'Fünf Karten als eigene Entwürfe gespeichert.');
       return () => openDraft(structuredClone(cards[0]));
-    }, 'Vier Karten anlegen');
+    }, 'Fünf Karten anlegen');
   },
-  'series-profile': mode => { dialog.close(); actions.profile(() => actions['prepare-series'](mode)); },
+  'series-profile': () => { dialog.close(); actions.profile(() => actions['prepare-series']()); },
   'use-series-card': key => {
     const [style, format] = key.split('/');
     dialog.close();
-    openDraft(makeTemplate(style, format, uid));
-  },
-  'preview-template': style => {
-    const model = makeTemplate(style, galleryFormat, uid);
-    modal(model.title, '<p>' + styleDescriptions[style] + '</p><div class="board-shell">' + board(model, false) + '</div>',
-      () => () => openDraft(model), 'Vorlage verwenden');
+    openDraft(templateFor(style, format));
   },
   'wedding-style': styleForm,
-  'apply-style': () => { remember(); applyWeddingStyle(draft, state.weddingStyle); render(); },
   'align-design': key => {
     const element = draft.elements.find(item => item.id === selected);
     const axis = key[0];
@@ -1130,12 +1039,8 @@ main.addEventListener('change', async event => {
       render();
       main.querySelector('[data-task="' + target.dataset.task + '"]')?.focus();
     } catch (error) { target.checked = !target.checked; notice(error.message); }
-  } else if (target.name === 'stationery-style') {
-    stationeryChoice = target.value;
   } else if (target.name === 'gallery-format') {
     galleryFormat = target.value;
-    comparison.clear();
-    showComparison = false;
     render();
     main.querySelector('[name="gallery-format"]')?.focus();
   } else if (target.name === 'guest-response') {

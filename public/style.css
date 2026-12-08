@@ -48,6 +48,16 @@ button:hover, .button:hover { border-color: var(--accent); }
 .emblem-staffel .emblem-ampersand { font: 400 .46em/1 system-ui, sans-serif; margin-inline: .06em; }
 .emblem-siegel { background: #4a2d37; border: .15em double #fff4e5; border-radius: 48% 45% 47% 44%; color: #fff4e5; }
 .emblem-rahmen { color: #345456; border: .15em double currentColor; border-radius: .6em .15em; }
+.emblem-handschrift { color: #6b4250; background: transparent; }
+.emblem-handschrift strong { font: italic 700 1.65em/1 "Times New Roman", serif; border-bottom: .04em solid; transform: rotate(-8deg); }
+.emblem-olivenkranz { color: #425237; border-inline: .13em solid currentColor; border-radius: 50%; }
+.emblem-olivenkranz::after { content: "❧  ❧"; font-size: .64em; line-height: .65; }
+.emblem-praegesiegel { color: #633d2c; background: #e6c6ab; border: .21em ridge #cba38a; border-radius: 43% 49% 45% 48%; }
+.emblem-schild { color: #fff8e9; background: #304763; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); padding-bottom: .7em; }
+.emblem-doppelring { position: relative; isolation: isolate; color: #694f26; background: transparent; }
+.emblem-doppelring::before, .emblem-doppelring::after { position: absolute; z-index: -1; top: .48em; width: 2.15em; height: 2.15em; border: .065em solid; border-radius: 50%; content: ""; }
+.emblem-doppelring::before { left: .1em; }
+.emblem-doppelring::after { right: .1em; }
 .emblem-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .45rem; }
 .emblem-options label { justify-items: center; align-content: start; text-align: center; border: 1px solid var(--line); padding: .45rem; border-radius: .55rem; }
 .emblem-options label:has(input:checked) { border-color: var(--accent); background: var(--soft); }
@@ -124,6 +134,7 @@ button:disabled { opacity: .5; cursor: default; }
 .mobile-card-board { aspect-ratio: 4 / 5; }
 .board.font-sans .element { font-family: system-ui, sans-serif; }
 .board.font-times .element { font-family: "Times New Roman", serif; }
+.board.font-script .element { font-family: "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; }
 .board-emblem { position: absolute; top: 2%; right: 2%; font-size: 4cqw; pointer-events: none; }
 .board-emblem.emblem-position-top-left, .board-emblem.emblem-position-bottom-left { right: auto; left: 2%; }
 .board-emblem.emblem-position-bottom-left, .board-emblem.emblem-position-bottom-right { top: auto; bottom: 2%; }
@@ -207,6 +218,10 @@ form:has(.series-gray:checked) .stationery-grid .board { filter: grayscale(1); }
 .template-tile p { margin: .25rem 0 0; }
 .template-preview { display: grid; place-items: center; padding: 1rem; min-height: 12rem; background: #f0eee7; border-radius: .65rem; }
 .template-preview .board { width: min(100%, 14rem); }
+.template-tile { position: relative; }
+.template-select { display: grid; gap: .35rem; background: transparent; border: 0; color: inherit; text-align: left; }
+.template-select::after { position: absolute; inset: 0; border-radius: inherit; content: ""; }
+.template-tile:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .design-details, .design-settings { border-top: 1px solid var(--line); padding-block: .65rem; }
 .design-details summary, .design-settings summary { cursor: pointer; }
 .design-details[open] summary, .design-settings[open] summary { margin-bottom: .75rem; }

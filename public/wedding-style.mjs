@@ -6,6 +6,11 @@ export const emblems = {
   staffel: 'Staffel · versetzte Initialen',
   siegel: 'Siegel · dunkles Monogramm',
   rahmen: 'Rahmen · Schmuckkante',
+  handschrift: 'Handschrift · schwungvolle Initialen',
+  olivenkranz: 'Olivenkranz · botanische Zweige',
+  praegesiegel: 'Prägesiegel · Ton in Ton',
+  schild: 'Schild · heraldische Kontur',
+  doppelring: 'Doppelring · zwei Trauringe',
 };
 export const weddingPalettes = {
   salbei: { name: 'Salbei und Creme', paper: '#fbf7ed', ink: '#3e593f', accent: '#a5b599' },
@@ -13,7 +18,7 @@ export const weddingPalettes = {
   rose: { name: 'Rosé und Bordeaux', paper: '#fff3f4', ink: '#57293e', accent: '#d596a7' },
   pur: { name: 'Schwarz und Elfenbein', paper: '#f9f7f0', ink: '#242322', accent: '#ae9b7a' },
 };
-export const fonts = { serif: 'Georgia', sans: 'Systemschrift', times: 'Times New Roman' };
+export const fonts = { serif: 'Georgia', sans: 'Systemschrift', times: 'Times New Roman', script: 'Kursivschrift' };
 export const emblemPositions = { 'top-right': 'Oben rechts', 'top-left': 'Oben links', 'bottom-right': 'Unten rechts', 'bottom-left': 'Unten links' };
 export const defaultStyle = { emblem: 'atelier', paper: '#fbf7ed', ink: '#3e593f', accent: '#a5b599', font: 'serif' };
 
