@@ -11,6 +11,8 @@ export const emblems = {
   praegesiegel: 'Prägesiegel · Ton in Ton',
   schild: 'Schild · heraldische Kontur',
   doppelring: 'Doppelring · zwei Trauringe',
+  herzlinie: 'Herzlinie · zarte Herzsilhouette',
+  herzduo: 'Herzduo · zwei kleine Herzen',
 };
 export const weddingPalettes = {
   salbei: { name: 'Salbei und Creme', paper: '#fbf7ed', ink: '#3e593f', accent: '#a5b599' },

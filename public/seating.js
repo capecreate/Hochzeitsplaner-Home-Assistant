@@ -34,16 +34,24 @@ export function createSeating({ getState, html, button, input, select, intro, mo
     const overlaps = roomHasOverlap(placed);
     const tags = placed.map(area => {
       const { x, y } = area.position;
-      const text = '<strong>' + html(area.name) + '</strong><small>' + (assigned.get(area.id) ?? 0) + ' Gäste</small>';
-      const style = 'left:' + (8 + .84 * x) + '%;top:' + (10 + .8 * y) + '%';
-      return interactive ? '<button type="button" class="room-marker" style="' + style + '" data-action="room-position:' + area.id + '">' + text + '</button>' :
-        '<span class="room-marker" style="' + style + '">' + text + '</span>';
+      const count = assigned.get(area.id) ?? 0;
+      const occupancy = area.capacity ? count + ' / ' + area.capacity + (group === 'day' ? ' Plätze' : ' Gäste') :
+        count + (count === 1 ? ' Gast' : ' Gäste');
+      const text = '<span class="room-symbol" aria-hidden="true"></span><strong>' + html(area.name) + '</strong><small>' + occupancy + '</small>';
+      const style = 'left:' + (9 + .82 * x) + '%;top:' + (19 + .66 * y) + '%';
+      const attrs = ' class="room-marker room-marker-' + group + '" style="' + style + '"';
+      return interactive ? '<button type="button"' + attrs + ' data-action="room-position:' + area.id + '" aria-label="' +
+        html(area.name + ' · ' + occupancy + ' · Position ändern') + '">' + text + '</button>' :
+        '<span' + attrs + '>' + text + '</span>';
     }).join('');
     return (overlaps ? '<p class="room-warning">Einige Markierungen liegen dicht beieinander. Die Positionsliste darunter bleibt vollständig.</p>' : '') +
-      '<div class="room-map" aria-label="Schematische Raumansicht">' + tags + '</div>' +
+      (interactive && placed.length ? '<p class="room-mobile-hint muted">Für den ganzen Raumplan seitlich wischen.</p>' : '') +
+      '<div class="room-scroll"' + (interactive && placed.length ? ' role="region" aria-label="Schematischer Raumplan" tabindex="0"' : '') + '>' +
+      (placed.length ? '<div class="room-map"><span class="room-front" aria-hidden="true">Vorne</span>' + tags + '</div>' :
+        '<div class="room-map room-map-empty">Platziere einen Bereich über „Im Raum platzieren“.</div>') + '</div>' +
       (placed.length ? '<ul class="room-positions" aria-label="Positionsliste">' + placed.map(area => '<li>' +
         html(area.name) + ' · ' + (assigned.get(area.id) ?? 0) + ' Gäste · x ' + area.position.x + ' % / y ' +
-        area.position.y + ' %</li>').join('') + '</ul>' : '<p class="muted">Platziere einen Bereich über die zugehörige Schaltfläche.</p>');
+        area.position.y + ' %</li>').join('') + '</ul>' : '');
   }
 
   function roomPosition(id) {
@@ -205,7 +213,8 @@ export function createSeating({ getState, html, button, input, select, intro, mo
       button('Platzübersicht', 'seat-poster') + button(group === 'day' ? 'Tischkarten' : 'Sektionsschilder', 'seat-cards') +
       '</div></div>' + (selectedAreas.length ? '<section class="card stack room-panel"><div class="bar"><h2>Raumplan</h2>' +
       (selectedAreas.some(area => area.position) ? button('Raumplan drucken', 'room-print') : '') +
-      '</div><p class="muted">Schematische Ansicht ohne Maßstab. Beispiel: Tisch links vorne bei 20 % waagrecht und 25 % senkrecht.</p>' +
+      '</div><p class="muted">Schematische Ansicht ohne Maßstab. ' + (group === 'day' ? 'Runde Symbole zeigen die Tische.' :
+        'Schraffierte Felder zeigen die Abendsektionen.') + ' Tippe auf ein Symbol, um die Position zu ändern.</p>' +
       roomMap(plan, true) + '</section>' : '') + declinedWarning(people) + '<div class="seat-grid"><section class="card stack"><div class="bar"><h2>' +
       (group === 'day' ? 'Tische' : 'Sektionen') + '</h2>' + button(label() + ' hinzufügen', 'seat-area', 'primary') +
       '</div>' + (selectedAreas.length ? selectedAreas.map(area => {

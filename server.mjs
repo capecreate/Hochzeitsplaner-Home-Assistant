@@ -29,6 +29,10 @@ const assets = new Map([
   ['/seating-model.mjs', ['seating-model.mjs', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
 ]);
+for (const index of [1, 2, 3, 4]) {
+  const file = 'papeterie-stilfotos-' + index + '.jpg';
+  assets.set('/' + file, [file, 'image/jpeg']);
+}
 const publicDir = new URL('./public/', import.meta.url);
 const limit = 48 * 1024 * 1024;
 
@@ -107,7 +111,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
       }
       const asset = assets.get(path);
       if (req.method !== 'GET' || !asset) return res.writeHead(404).end();
-      res.setHeader('Content-Type', asset[1] + '; charset=utf-8');
+      res.setHeader('Content-Type', asset[1].startsWith('text/') ? asset[1] + '; charset=utf-8' : asset[1]);
       res.end(await readFile(new URL(asset[0], publicDir)));
     } catch (error) {
       console.error(error.code ?? 'Serverfehler');

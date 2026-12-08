@@ -52,7 +52,13 @@ let demo = false;
 let realState;
 let changingMode = false;
 let responseFilter = '';
-let galleryFormat = 'a5';
+let galleryFormat = 'photos';
+const stationeryPhotoSheets = [
+  ['olive', 'eukalyptus', 'datumsband', 'naturpapier', 'leinentinte', 'schwarzcreme'],
+  ['klassisch', 'foto', 'festlich', 'leinen', 'wildblumen', 'pergament'],
+  ['wachssiegel', 'kalenderblatt', 'baendchen', 'kalligrafie', 'feinersatz', 'zeitlinie'],
+  ['botanisch', 'baumwolle'],
+];
 
 let stationeryChoice = 'botanisch';
 let draftTimer;
@@ -211,8 +217,9 @@ function overview() {
     button('Entwurf fortsetzen', 'quick-design') + button('Nächste Frist öffnen', 'next-deadline') + '</div></section>' +
     (ideas.length ? '<section class="card stack"><h2>Als Nächstes</h2>' + ideas.map(idea =>
       '<div class="row"><p>' + html(idea.detail) + '</p>' + button(idea.label, idea.action) + '</div>').join('') + '</section>' : '') +
-    '<div class="stats">' + [['Tagesgäste', day], ['Abendgäste', state.guests.length - day], ['Offene Aufgaben', open.length]]
+    '<div class="stats">' + [['Tagesgäste', day], ['Abendgäste', state.guests.length - day]]
       .map(([label, count]) => '<div class="card stat"><span class="muted">' + label + '</span><strong>' + count + '</strong></div>').join('') +
+    '<a class="card stat stat-link" href="#tasks"><span>Offene Aufgaben <span aria-hidden="true">→</span></span><strong>' + open.length + '</strong></a>' +
     '</div><div class="panels"><section class="card"><div class="bar"><h2>Nächste Fristen</h2><a href="#tasks">Checkliste</a></div>' +
     (due.length ? due.map(t => '<div class="row"><div><a href="' + t.link + '">' + html(t.title) + '</a></div><span class="pill">' + todayFormat(t.due) + '</span></div>').join('') :
       '<p class="muted">Noch keine offenen Aufgaben oder Rechnungen mit Fälligkeit.</p>') +
@@ -475,15 +482,23 @@ function templateFor(style, format) {
   return makeTemplate(style, format, uid, orderEvents(state.schedule));
 }
 
+function stationeryPhoto(style) {
+  const sheet = stationeryPhotoSheets.findIndex(keys => keys.includes(style));
+  const cell = stationeryPhotoSheets[sheet].indexOf(style);
+  return '<div class="stationery-photo stationery-photo-' + (sheet + 1) + '" aria-hidden="true" style="--column:' +
+    cell % 3 + ';--row:' + Math.floor(cell / 3) + '"></div>';
+}
+
 function templateGallery() {
-  const tiles = Object.entries(stationerySeries).map(([key, name]) =>
-    '<article class="card template-tile stack"><div class="template-preview" aria-hidden="true">' +
-    board(templateFor(key, galleryFormat), false) + '</div><button type="button" class="template-select" data-action="stationery-series:' + key +
-    '"><strong>' + html(name) + '</strong><span class="muted">' + html(styleDescriptions[key]) + '</span></button></article>'
+  const tiles = stationeryPhotoSheets.flat().map(key =>
+    '<article class="card template-tile stack">' + (galleryFormat === 'photos' ? stationeryPhoto(key) :
+    '<div class="template-preview" aria-hidden="true">' + board(templateFor(key, galleryFormat), false) + '</div>') +
+    '<button type="button" class="template-select" data-action="stationery-series:' + key +
+    '"><strong>' + html(stationerySeries[key]) + '</strong><span class="muted">' + html(styleDescriptions[key]) + '</span></button></article>'
   ).join('');
   return '<section class="stack template-gallery"><div class="bar"><h2>Papeterie auswählen</h2>' +
     button('Emblem wählen', 'wedding-style') + '</div><div class="bar">' +
-    select('Kartentyp in der Galerie', 'gallery-format', templateFormats, galleryFormat) +
+    select('Ansicht in der Galerie', 'gallery-format', { photos: 'Fotos der Stilideen', ...templateFormats }, galleryFormat) +
     button('Leerer Entwurf', 'new-design') + '</div><div class="template-grid">' + tiles + '</div></section>';
 }
 
@@ -735,14 +750,16 @@ const actions = {
     download(new Blob([documentBytes(doc.data)], { type: 'application/octet-stream' }), doc.name);
   },
   'del-doc': id => remove('documents', id, state.documents.find(d => d.id === id).name),
-  'new-design': () => openDraft({ id: uid(), title: 'Neuer Entwurf', format: galleryFormat, background: '#fbf7ed', elements: [] }),
+  'new-design': () => openDraft({ id: uid(), title: 'Neuer Entwurf', format: galleryFormat === 'photos' ? 'a5' : galleryFormat, background: '#fbf7ed', elements: [] }),
   'stationery-series': style => {
     stationeryChoice = style;
-    const visibleFormats = [...new Set([galleryFormat, ...stationeryFormats])];
+    const visibleFormats = galleryFormat === 'photos' ? stationeryFormats : [...new Set([galleryFormat, ...stationeryFormats])];
     const cards = visibleFormats.map(format => '<article class="card stack"><h3>' + templateFormats[format] + '</h3>' +
       board(templateFor(style, format), false) +
       button(templateFormats[format] + ' bearbeiten', 'use-series-card:' + style + '/' + format) + '</article>').join('');
-    modal(stationerySeries[style], '<p class="muted">' + html(styleDescriptions[style]) + '</p>' +
+    modal(stationerySeries[style], '<div class="stationery-set-intro">' + stationeryPhoto(style) +
+      '<p class="muted"><strong>Stilfoto</strong><br>' + html(styleDescriptions[style]) +
+      '<br>Die Karten unten zeigen eure bearbeitbaren Vorlagen.</p></div>' +
       '<div class="actions">' + button('Ganzes Set anlegen', 'prepare-series') + '</div>' +
       '<div class="stationery-grid">' + cards + '</div>', () => {}, 'Schließen');
   },
