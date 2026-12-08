@@ -92,11 +92,13 @@ export function createSeating({ getState, html, button, input, select, intro, mo
   function assignmentForm(id) {
     const plan = active();
     const guest = guests().find(person => person.id === id);
+    if (!plan) throw new Error('Lege zuerst unter Sitzplanung eine Variante an.');
+    if (!guest) throw new Error('Dieser Gast ist nicht mehr in der Liste.');
     const current = plan.assignments.find(entry => entry.guest === id);
     const options = { '': 'Keine Zuweisung' };
-    for (const area of areas(plan)) {
+    for (const area of plan.areas.filter(area => area.group === guest.group)) {
       const taken = plan.assignments.filter(entry => entry.area === area.id && entry.guest !== id);
-      if (group === 'day') {
+      if (guest.group === 'day') {
         const occupied = new Set(taken.map(entry => entry.seat));
         for (let seat = 1; seat <= area.capacity; seat++) {
           if (!occupied.has(seat)) options[area.id + '/' + seat] = area.name + ' · Platz ' + seat;
@@ -104,7 +106,8 @@ export function createSeating({ getState, html, button, input, select, intro, mo
       } else if (!area.capacity || taken.length < area.capacity) options[area.id] = area.name;
     }
     const key = current ? current.area + (current.seat ? '/' + current.seat : '') : '';
-    modal(guest.name + ' zuweisen', select(label() + (group === 'day' ? ' und Platz' : ''), 'destination', options, key),
+    modal(guest.name + ' zuweisen', '<p>' + html(plan.name) + '</p>' +
+      select(guest.group === 'day' ? 'Tisch und Platz' : 'Sektion', 'destination', options, key),
       form => mutate((latest, next) => {
         const [area, seat] = form.get('destination').split('/');
         assignGuest(latest, next.guests, id, area, seat ? Number(seat) : null);
@@ -210,7 +213,8 @@ export function createSeating({ getState, html, button, input, select, intro, mo
         return '<article class="seat-area"><div class="bar"><h3>' + html(area.name) + '</h3><span class="pill">' +
           members.length + (area.capacity ? ' / ' + area.capacity : ' Gäste') + '</span></div>' +
           (members.length ? '<ul>' + members.sort((a, b) => a.assignment.seat - b.assignment.seat)
-            .map(row => '<li>' + (row.assignment.seat ? row.assignment.seat + ' · ' : '') + html(row.guest.name) + '</li>').join('') + '</ul>' :
+            .map(row => '<li>' + (row.assignment.seat ? row.assignment.seat + ' · ' : '') +
+              button(html(row.guest.name), 'guest:' + row.guest.id) + '</li>').join('') + '</ul>' :
             '<p class="muted">Noch frei</p>') + '<div class="actions">' + button('Bearbeiten', 'seat-area:' + area.id) +
           button(area.position ? 'Position ändern' : 'Im Raum platzieren', 'room-position:' + area.id) +
           button('Löschen', 'seat-area-delete:' + area.id) + '</div></article>';

@@ -52,6 +52,43 @@ let changingMode = false;
 let responseFilter = '';
 let galleryFormat = 'a5';
 let showAllTemplates = true;
+let stationeryChoice = 'modern';
+let draftTimer;
+let focusGuestSearch = false;
+const draftStorageKey = 'hochzeitsplaner:zwischenstand';
+const recentDesignKey = 'hochzeitsplaner:letzter-entwurf';
+function trackDesign(id) {
+  if (demo) return;
+  try { sessionStorage.setItem(recentDesignKey, id); }
+  catch { /* Der Browser kann den Tab-Speicher sperren. */ }
+}
+function recoverableDraft() {
+  try { return JSON.parse(sessionStorage.getItem(draftStorageKey)); }
+  catch { return null; }
+}
+function persistDraft() {
+  if (demo || !draft) return;
+  const saved = state.designs.find(item => item.id === draft.id);
+  try {
+    if (JSON.stringify(saved) === JSON.stringify(draft)) sessionStorage.removeItem(draftStorageKey);
+    else sessionStorage.setItem(draftStorageKey, JSON.stringify({ model: draft, revision: state.revision }));
+    const indicator = main.querySelector('#draft-status');
+    if (indicator) indicator.textContent = saved && JSON.stringify(saved) === JSON.stringify(draft) ?
+      'Gespeichert' : 'Zwischenstand in diesem Tab gesichert';
+  } catch {
+    const indicator = main.querySelector('#draft-status');
+    if (indicator) indicator.textContent = 'Zwischenstand nicht verfügbar. Bitte Entwurf speichern.';
+  }
+}
+function queueDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(persistDraft, 400);
+}
+function clearDraftBackup(id) {
+  try {
+    if (recoverableDraft()?.model?.id === id) sessionStorage.removeItem(draftStorageKey);
+  } catch { /* Der Browser kann den Tab-Speicher sperren. */ }
+}
 const comparison = new Set();
 let showComparison = false;
 const undoStack = [];
@@ -167,6 +204,9 @@ function overview() {
   return '<section class="hero"><div><p class="date">Hochzeit · ' + html(p.date ? todayFormat(p.date) : p.year) +
     '</p><h1>' + html(p.names) + '</h1><p>' + html(p.venue) +
     '</p><a class="button primary" href="#planning">Planung öffnen</a></div></section>' +
+    '<section class="card stack"><h2>Schnellzugriff</h2><div class="actions">' +
+    button('Gast suchen', 'quick-guest') + button('Aufgabe abhaken', 'quick-task') +
+    button('Entwurf fortsetzen', 'quick-design') + button('Nächste Frist öffnen', 'next-deadline') + '</div></section>' +
     (ideas.length ? '<section class="card stack"><h2>Als Nächstes</h2>' + ideas.map(idea =>
       '<div class="row"><p>' + html(idea.detail) + '</p>' + button(idea.label, idea.action) + '</div>').join('') + '</section>' : '') +
     '<div class="stats">' + [['Tagesgäste', day], ['Abendgäste', state.guests.length - day], ['Offene Aufgaben', open.length]]
@@ -180,7 +220,15 @@ function overview() {
 
 function planning() {
   const links = items => items.map(page => '<a class="button" href="#' + page + '">' + html(pages[page]) + '</a>').join('');
+  const bills = state.budget.invoices.filter(i => i.due && invoiceBalance(i, state.budget.payments) > 0)
+    .sort((a, b) => a.due.localeCompare(b.due)).slice(0, 3);
   return intro('Planung', 'Aufgaben, Unterlagen und die Vorbereitung für euren Hochzeitstag.') +
+    '<section class="card stack"><h2>Handlungsbedarf</h2><div class="actions">' +
+    button('Nächste Frist öffnen', 'next-deadline') +
+    (state.guests.some(g => !g.rsvp || g.rsvp === 'pending') ? button('Offene Rückmeldungen prüfen', 'open-pending-guests') : '') +
+    '<a class="button" href="#wedding-day">Catering und Location bestätigen</a></div>' +
+    bills.map(bill => '<div class="row"><span>' + html(todayFormat(bill.due)) + '</span>' +
+      button(html(bill.title), 'budget-invoice:' + bill.id) + '</div>').join('') + '</section>' +
     '<div class="panels"><section class="card stack"><h2>Vorbereitung</h2><div class="actions">' +
     links(planningPages.slice(0, 3)) + '</div></section><section class="card stack"><h2>Hochzeitstag</h2><div class="actions">' +
     links(planningPages.slice(3)) + '</div></section></div>';
@@ -192,6 +240,7 @@ function guestRows() {
     '</strong>' + (g.household ? '<small class="muted">' + html(g.household) + '</small>' : '') + '</div><span class="pill ' + g.group + '">' +
     groups[g.group] + '</span><span class="pill">' + responses[g.rsvp ?? 'pending'] + '</span>' +
     (g.menu ? '<span class="pill">' + html(g.menu) + '</span>' : '') + button('Bearbeiten', 'guest:' + g.id) +
+    button('Platz ansehen oder zuweisen', 'seat-assign:' + g.id) +
     button('Löschen', 'del-guest:' + g.id) + '</div>').join('') :
     '<p class="muted">' + (state.guests.length ? 'Keine passenden Gäste gefunden.' : 'Noch keine Gäste erfasst.') + '</p>';
 }
@@ -327,10 +376,12 @@ function download(blob, name) {
 
 function openDraft(model) {
   draft = model;
+  trackDesign(model.id);
   selected = null;
   undoStack.length = 0;
   fieldEdit = null;
   render();
+  queueDraft();
 }
 
 function remember() {
@@ -338,6 +389,7 @@ function remember() {
   if (undoStack.length > 30) undoStack.shift();
   const undo = main.querySelector('[data-action="undo-design"]');
   if (undo) undo.disabled = false;
+  queueDraft();
 }
 
 function rememberField(field) {
@@ -382,7 +434,10 @@ function board(model, interactive, fields = exampleFields(model.format)) {
     const styling = (e.align === 'left' ? ' element-left' : e.align === 'right' ? ' element-right' : '') +
       (e.photoSlot ? ' photo-slot' : '') + (e.kind === 'text' ? ' text-element' : '');
     return '<' + tag + ' class="element' + styling + '"' + attrs + ' style="' + style + '">' +
-      (e.kind === 'image' ? '<img alt="" src="' + html(e.content) + '">' :
+      (e.kind === 'image' ? '<img alt="" src="' + html(e.content) + '"' +
+        (e.photoSlot ? ' style="object-position:' + (e.photoX ?? 50) + '% ' + (e.photoY ?? 50) +
+        '%;transform-origin:' + (e.photoX ?? 50) + '% ' + (e.photoY ?? 50) +
+        '%;transform:scale(' + (e.photoScale ?? 100) / 100 + ')"' : '') + '>' :
         e.photoSlot ? '<span class="photo-placeholder">Platz für euer Foto</span>' : html(text)) + '</' + tag + '>';
   }).join('') + '<div class="board-emblem emblem-position-' + (model.emblemPosition ?? 'top-right') + '">' +
     emblemMarkup(state.weddingStyle.emblem, state.profile.names) + '</div>' +
@@ -445,12 +500,13 @@ function styleForm() {
 function designs() {
   if (!draft) return intro('Gestaltung', 'Entwirf Einladungen und Drucksachen oder arbeite an einem gespeicherten Design weiter.') +
     '<section class="card stack"><div class="bar"><h2>Eigene Entwürfe</h2>' + button('Hochzeitsstil', 'wedding-style') + '</div>' +
+    (!demo && recoverableDraft() ? '<div>' + button('Zwischenstand fortsetzen', 'recover-design') + '</div>' : '') +
     (state.designs.length ? state.designs.map(d => '<div class="row"><div><strong>' + html(d.title) + '</strong><small class="muted">' +
       formats[d.format] + '</small></div>' + button('Öffnen', 'open-design:' + d.id) + button('Duplizieren', 'duplicate-design:' + d.id) +
       button('Löschen', 'del-design:' + d.id) + '</div>').join('') :
       '<p class="muted">Deine gespeicherten Entwürfe erscheinen hier.</p>') + '</section>' +
     '<section class="card stack"><h2>Papeterie-Sets</h2><div class="actions">' +
-    Object.entries(stationerySeries).map(([key, name]) => button(name + ' ansehen', 'stationery-series:' + key)).join('') +
+    select('Stil', 'stationery-style', stationerySeries, stationeryChoice) + button('Set ansehen', 'stationery-series') +
     '</div></section>' + templateGallery();
   const e = draft.elements.find(item => item.id === selected);
   const designSettingsOpen = main.querySelector('.design-settings[open]')?.dataset.design === draft.id;
@@ -461,6 +517,7 @@ function designs() {
     button('Bild', 'add-image') + '<button type="button" data-action="undo-design"' + (undoStack.length ? '' : ' disabled') +
     '>Rückgängig</button></div><div class="actions">' + (draft.format === 'poster' ? '<a href="#seating">Zur Sitzplanung</a>' : button('Drucken / PDF', 'print')) + button('Speichern', 'save-design', 'primary') +
     '</div></div><div class="editor"><div class="board-shell">' + board(draft, true) + '</div><section class="card stack"><h2>Entwurf bearbeiten</h2>' +
+    '<p class="muted" id="draft-status" role="status"></p>' +
     '<div class="quick-preview" aria-hidden="true">' + board(draft, false) + '</div><div class="quick-editor stack">' +
     (textControls.length ? '<div class="actions" aria-label="Texte bearbeiten">' + textControls.join('') + '</div>' : '') +
     input('Hintergrund', 'design-background', draft.background, 'color') +
@@ -483,7 +540,12 @@ function designs() {
       '<label>Text<textarea name="element-content" rows="4" maxlength="1000">' + html(e.content) + '</textarea></label>' +
       '<div class="actions">' + Object.keys(exampleFields(draft.format))
         .map(field => button('+ ' + (field === 'Ueberschrift' ? 'Überschrift' : field), 'card-field:' + field)).join('') + '</div>' +
-      input('Schriftgröße', 'element-size', e.size, 'number', 'min="8" max="120"') : '') +
+      input('Schriftgröße', 'element-size', e.size, 'number', 'min="8" max="120"') +
+      select('Textausrichtung', 'element-align', { left: 'Links', '': 'Mittig', right: 'Rechts' }, e.align ?? '') : '') +
+      (e.photoSlot && e.kind === 'image' ? '<div class="stack">' +
+        input('Fotoausschnitt waagrecht', 'element-photoX', e.photoX ?? 50, 'range', 'min="0" max="100"') +
+        input('Fotoausschnitt senkrecht', 'element-photoY', e.photoY ?? 50, 'range', 'min="0" max="100"') +
+        input('Foto vergrößern (%)', 'element-photoScale', e.photoScale ?? 100, 'range', 'min="100" max="250"') + '</div>' : '') +
       (e.kind !== 'image' ? input('Farbe', 'element-color', e.color, 'color') : '') +
       '<details class="design-details" data-element="' + e.id + '"' +
       (main.querySelector('.design-details[open]')?.dataset.element === e.id ? ' open' : '') +
@@ -548,6 +610,51 @@ function printSheet(content, size, margin = '0') {
 }
 
 const actions = {
+  'quick-guest': () => {
+    filter = group = responseFilter = '';
+    focusGuestSearch = true;
+    location.hash = 'guests';
+  },
+  'quick-task': () => {
+    const open = state.tasks.filter(task => !task.done);
+    if (!open.length) { notice('Keine offenen Aufgaben.'); return; }
+    modal('Aufgabe abhaken', select('Offene Aufgabe', 'task', Object.fromEntries(open.map(task => [task.id, task.title])), open[0].id),
+      form => save(next => { next.tasks.find(task => task.id === form.get('task')).done = true; }), 'Abhaken');
+  },
+  'quick-design': () => {
+    location.hash = 'designs';
+    if (draft) { render(); return; }
+    if (!demo && recoverableDraft()) { actions['recover-design'](); return; }
+    let recent;
+    if (!demo) {
+      try { recent = sessionStorage.getItem(recentDesignKey); }
+      catch { /* Der Browser kann den Tab-Speicher sperren. */ }
+    }
+    const saved = state.designs.find(item => item.id === recent) ?? state.designs.at(-1);
+    if (saved) openDraft(structuredClone(saved));
+    else render();
+  },
+  'recover-design': () => {
+    const recovery = recoverableDraft();
+    if (!recovery?.model || demo) return;
+    const { model, revision } = recovery;
+    if (revision !== state.revision && state.designs.some(item => item.id === model.id)) {
+      model.id = uid();
+      model.title = model.title.slice(0, 144) + ' (Zwischenstand)';
+    }
+    openDraft(model);
+  },
+  'next-deadline': () => {
+    const dates = [
+      ...state.tasks.filter(t => t.due && !t.done).map(t => ({ due: t.due, open: () => taskForm(t) })),
+      ...state.budget.invoices.filter(i => i.due && invoiceBalance(i, state.budget.payments) > 0)
+        .map(i => ({ due: i.due, open: () => budget.actions['budget-invoice'](i.id) })),
+      ...(state.weddingDay.cateringDue ? [{ due: state.weddingDay.cateringDue,
+        open: () => { location.hash = 'wedding-day'; } }] : []),
+    ].sort((a, b) => a.due.localeCompare(b.due));
+    if (dates.length) dates[0].open();
+    else notice('Keine offene Frist eingetragen.');
+  },
   'open-pending-guests': () => { filter = group = ''; responseFilter = 'pending'; location.hash = 'guests'; },
   'open-save-date': () => {
     galleryFormat = 'save-date'; showAllTemplates = false; comparison.clear(); showComparison = false;
@@ -647,13 +754,39 @@ const actions = {
     (main.querySelector('#template-comparison') ?? main.querySelector('[data-action="compare-templates"]'))?.focus();
   },
   'use-template': style => openDraft(makeTemplate(style, galleryFormat, uid)),
-  'stationery-series': style => {
+  'stationery-series': () => {
+    const style = stationeryChoice;
     const cards = stationeryFormats.map(format => '<article class="card stack"><h3>' + templateFormats[format] + '</h3>' +
       board(makeTemplate(style, format, uid), false) +
       button(templateFormats[format] + ' verwenden', 'use-series-card:' + style + '/' + format) + '</article>').join('');
-    modal(stationerySeries[style], '<label class="check"><input type="checkbox" class="series-gray"> In Graustufen ansehen</label>' +
+    modal(stationerySeries[style], '<p class="muted">' + html(styleDescriptions[style]) + '</p>' +
+      button('Ganzes Set vorbereiten', 'prepare-series') +
+      '<label class="check"><input type="checkbox" class="series-gray"> In Graustufen ansehen</label>' +
       '<div class="stationery-grid">' + cards + '</div>', () => {}, 'Schließen');
   },
+  'prepare-series': () => {
+    const style = stationeryChoice;
+    const profile = state.profile;
+    dialog.close();
+    modal('Set vorbereiten', '<p>' + html(profile.names) + ' · ' + html(profile.date ? todayFormat(profile.date) : profile.year) +
+      '</p><p class="muted">Die Karten verwenden die Namen, das Datum und das Emblem aus dem Hochzeitsprofil.</p>' +
+      button('Hochzeitsprofil bearbeiten', 'series-profile') +
+      (style === 'foto' ? '<label>Ein Foto für alle Karten (optional, bis 2 MB)<input type="file" name="series-photo" accept="image/png,image/jpeg,image/webp"></label>' : '') +
+      '<p>Save-the-Date, Einladung, Menükarte und Tischkarte werden als neue Entwürfe gespeichert.</p>',
+    async form => {
+      const photo = form.get('series-photo');
+      let content = '';
+      if (photo?.size) {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(photo.type)) throw new Error('Wähle ein geeignetes Foto aus.');
+        content = await readData(photo, 2 * 1024 * 1024);
+      }
+      const cards = stationeryFormats.map(format => makeTemplate(style, format, uid));
+      if (content) cards.forEach(card => Object.assign(card.elements.find(element => element.photoSlot), { kind: 'image', content }));
+      await save(next => { next.designs.push(...cards); }, 'Vier Karten als eigene Entwürfe gespeichert.');
+      return () => openDraft(structuredClone(cards[0]));
+    }, 'Vier Karten anlegen');
+  },
+  'series-profile': () => { dialog.close(); actions.profile(() => actions['prepare-series']()); },
   'use-series-card': key => {
     const [style, format] = key.split('/');
     dialog.close();
@@ -702,6 +835,7 @@ const actions = {
   'exit-editor': () => {
     const original = state.designs.find(d => d.id === draft.id);
     if (JSON.stringify(original) !== JSON.stringify(draft) && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
+    if (!demo) clearDraftBackup(draft.id);
     draft = null;
     render();
   },
@@ -734,42 +868,61 @@ const actions = {
     ({ draft, selected } = previous);
     fieldEdit = null;
     render();
+    queueDraft();
     main.querySelector(undoStack.length ? '[data-action="undo-design"]' : '[name="design-title"]')?.focus();
   },
   'save-design': async () => {
     if (!draft.title.trim()) throw new Error('Gib dem Entwurf einen Namen.');
     await save(next => update(next.designs, structuredClone(draft)));
+    persistDraft();
   },
   print: () => {
-    const size = printSizes[draft.format];
-    const height = size.split(' ')[1];
     const content = board(draft, false);
-    modal('Ausgabe prüfen', '<div class="output-preview board-shell">' + content + '</div><div class="output-check" role="status"></div>',
-      () => () => printSheet('<div class="single-design" style="--print-height:' + height + '">' + content + '</div>', size), 'Drucken / PDF');
-    const warnings = [];
-    if (draft.elements.some(e => e.photoSlot && e.kind !== 'image')) warnings.push('Die Fotofläche ist leer.');
-    if (!state.profile.date && draft.elements.some(e => e.kind === 'text' && e.content.includes('{{Datum}}'))) {
-      warnings.push('Im Hochzeitsprofil fehlt das genaue Datum. Die Karte zeigt das Jahr.');
+    modal('Ausgabe prüfen', (Object.hasOwn(saveDateFormats, draft.format) ?
+      select('Ausgabeziel', 'output-target', { print: 'Druckkarte (A6)', phone: 'Handykarte (4:5 PDF)' },
+        draft.format === 'save-date-mobile' ? 'phone' : 'print') : '') +
+      '<div class="output-preview board-shell">' + content + '</div><div class="output-check" role="status"></div>',
+    form => {
+      const target = form.get('output-target');
+      const model = target ? { ...draft, format: target === 'phone' ? 'save-date-mobile' : 'save-date' } : draft;
+      const pageSize = printSizes[model.format];
+      return () => printSheet('<div class="single-design" style="--print-height:' + pageSize.split(' ')[1] + '">' +
+        board(model, false) + '</div>', pageSize);
+    }, 'Drucken / PDF');
+    const target = dialog.querySelector('[name="output-target"]');
+    const preview = dialog.querySelector('.output-preview');
+    function checkOutput() {
+      if (target) preview.innerHTML = board({ ...draft, format: target.value === 'phone' ? 'save-date-mobile' : 'save-date' }, false);
+      const warnings = [];
+      if (draft.elements.some(e => e.photoSlot && e.kind !== 'image')) warnings.push('Die Fotofläche ist leer.');
+      if (!state.profile.date && draft.elements.some(e => e.kind === 'text' && e.content.includes('{{Datum}}'))) {
+        warnings.push('Im Hochzeitsprofil fehlt das genaue Datum. Die Karte zeigt das Jahr.');
+      }
+      const clipped = [...preview.querySelectorAll('.text-element')].some(element => {
+        const box = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return [...range.getClientRects()].some(rect =>
+          rect.left < box.left - 1 || rect.top < box.top - 1 || rect.right > box.right + 1 || rect.bottom > box.bottom + 1);
+      });
+      if (clipped) warnings.push('Mindestens ein Text reicht über seinen Rahmen hinaus.');
+      dialog.querySelector('.output-check').innerHTML = warnings.length ?
+        '<ul>' + warnings.map(warning => '<li>' + html(warning) + '</li>').join('') + '</ul>' :
+        '<p>Keine Hinweise bei der Vorschauprüfung.</p>';
     }
-    const clipped = [...dialog.querySelectorAll('.output-preview .text-element')].some(element => {
-      const box = element.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return [...range.getClientRects()].some(rect =>
-        rect.left < box.left - 1 || rect.top < box.top - 1 || rect.right > box.right + 1 || rect.bottom > box.bottom + 1);
-    });
-    if (clipped) warnings.push('Mindestens ein Text reicht über seinen Rahmen hinaus.');
-    dialog.querySelector('.output-check').innerHTML = warnings.length ?
-      '<ul>' + warnings.map(warning => '<li>' + html(warning) + '</li>').join('') + '</ul>' :
-      '<p>Keine Hinweise bei der Vorschauprüfung.</p>';
+    if (target) target.onchange = checkOutput;
+    checkOutput();
   },
-  profile: () => {
+  profile: after => {
     const p = state.profile;
     modal('Profil bearbeiten', input('Brautleute', 'names', p.names, 'text', 'required maxlength="160"') +
       input('Location', 'venue', p.venue, 'text', 'required maxlength="160"') +
       input('Jahr', 'year', p.year, 'text', 'required pattern="[0-9]{4}"') + input('Datum (optional)', 'date', p.date, 'date'),
-    form => save(next => { next.profile = { names: form.get('names').trim(), venue: form.get('venue').trim(),
-      year: form.get('date').slice(0, 4) || form.get('year'), date: form.get('date') }; }));
+    async form => {
+      await save(next => { next.profile = { names: form.get('names').trim(), venue: form.get('venue').trim(),
+        year: form.get('date').slice(0, 4) || form.get('year'), date: form.get('date') }; });
+      return typeof after === 'function' ? after : undefined;
+    });
   },
   backup: () => {
     const { guestPortal, ...project } = state;
@@ -862,20 +1015,24 @@ main.addEventListener('input', event => {
   } else if (draft && name === 'design-title' && draft.title !== value) {
     rememberField(event.target);
     draft.title = value;
+    queueDraft();
   } else if (draft && name === 'design-background' && draft.background !== value) {
     rememberField(event.target);
     draft.background = value;
+    queueDraft();
     main.querySelector('.board-shell .board').style.background = value;
     refreshEmblemWarning();
   }
   else if (draft && name?.startsWith('element-')) {
     const element = draft.elements.find(item => item.id === selected);
     const key = name.slice(8);
-    const numeric = event.target.type === 'number';
+    const numeric = ['number', 'range'].includes(event.target.type);
     const next = numeric ? event.target.valueAsNumber : value;
     if (element && event.target.checkValidity() && (!numeric || Number.isFinite(next)) && element[key] !== next) {
       rememberField(event.target);
-      element[key] = next;
+      if (key === 'align' && !next) delete element.align;
+      else element[key] = next;
+      queueDraft();
       document.querySelector('.board-shell').innerHTML = board(draft, true);
       refreshEmblemWarning();
     }
@@ -894,6 +1051,8 @@ main.addEventListener('change', async event => {
       render();
       main.querySelector('[data-task="' + target.dataset.task + '"]')?.focus();
     } catch (error) { target.checked = !target.checked; notice(error.message); }
+  } else if (target.name === 'stationery-style') {
+    stationeryChoice = target.value;
   } else if (target.name === 'gallery-format') {
     galleryFormat = target.value;
     comparison.clear();
@@ -978,8 +1137,11 @@ window.addEventListener('hashchange', () => {
   if (!state) return;
   setMenu(false);
   render();
-  main.focus();
+  if (focusGuestSearch && currentPage() === 'guests') main.querySelector('[name="guest-search"]')?.focus();
+  else main.focus();
+  focusGuestSearch = false;
 });
+window.addEventListener('pagehide', persistDraft);
 try {
   const response = await api('state');
   if (!response.ok) throw new Error();

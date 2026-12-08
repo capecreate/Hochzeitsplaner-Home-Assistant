@@ -51,6 +51,10 @@ const element = x => coordinate(x.x) && coordinate(x.y) && coordinate(x.w) && x.
   Number.isInteger(x.size) && x.size >= 8 && x.size <= 120 &&
   (x.align === undefined || ['left', 'right'].includes(x.align)) &&
   (x.photoSlot === undefined || (x.photoSlot === true && ['image', 'shape'].includes(x.kind))) &&
+  (x.photoX === undefined || (x.photoSlot === true && x.kind === 'image' && coordinate(x.photoX))) &&
+  (x.photoY === undefined || (x.photoSlot === true && x.kind === 'image' && coordinate(x.photoY))) &&
+  (x.photoScale === undefined || (x.photoSlot === true && x.kind === 'image' &&
+    Number.isInteger(x.photoScale) && x.photoScale >= 100 && x.photoScale <= 250)) &&
   (x.kind === 'text' ? string(x.content, 1000) : x.kind === 'image' ? image(x.content) : x.kind === 'shape' && x.content === '');
 
 export function validate(state) {

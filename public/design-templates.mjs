@@ -18,6 +18,9 @@ export const templateStyles = {
   festlich: { name: 'Festlich', paper: '#e9d8bd', ink: '#422d25', accent: '#fff8eb' },
   zweiklang: { name: 'Zweiklang', paper: '#e6eedb', ink: '#18382a', accent: '#b7cca4' },
   plakat: { name: 'Plakat', paper: '#f9e3be', ink: '#511d22', accent: '#ffd08a' },
+  galerie: { name: 'Galerie', paper: '#f7f7f5', ink: '#191919', accent: '#202020' },
+  brief: { name: 'Liebesbrief', paper: '#f9eee0', ink: '#53352e', accent: '#e8caba' },
+  buehne: { name: 'Bühne', paper: '#28203f', ink: '#fff8ee', accent: '#6f4386' },
 };
 
 export const styleDescriptions = {
@@ -31,6 +34,9 @@ export const styleDescriptions = {
   festlich: 'Warmer Rahmen und klassische Serifenschrift',
   zweiklang: 'Zweigeteilte Fläche mit versetztem Satz',
   plakat: 'Großer Titel auf einem kontrastreichen Farbfeld',
+  galerie: 'Schwarz-Weiß mit breitem Rand und präzisem Satz',
+  brief: 'Warmer Papierton, Briefsatz und stilisiertes Siegel',
+  buehne: 'Große Bühne für den Titel und eine eigene Fläche für Details',
 };
 
 export const saveDateFormats = { 'save-date': 'Save-the-Date (A6)', 'save-date-mobile': 'Save-the-Date (Handy)' };
@@ -38,11 +44,8 @@ export const templateFormats = {
   a5: 'Einladung', ...saveDateFormats, card: 'Tischkarte', section: 'Sektionsschild', poster: 'A1-Platzübersicht', menu: 'Menükarte',
 };
 
-export const stationerySeries = {
-  modern: 'Magazin',
-  foto: 'Fotostrecke',
-  festlich: 'Festliche Papeterie',
-};
+export const stationerySeries = Object.fromEntries(Object.entries(templateStyles).map(([key, { name }]) =>
+  [key, key === 'foto' ? 'Fotostrecke' : key === 'festlich' ? 'Festliche Papeterie' : name]));
 export const stationeryFormats = ['save-date', 'a5', 'menu', 'card'];
 const seriesLayouts = {
   modern: {
@@ -96,6 +99,9 @@ export function makeTemplate(style, format, id) {
     festlich: { title: [15, 30, 70, 19], detail: [17, 51, 66, 31], font: 'times' },
     zweiklang: { title: [7, 24, 58, 24], detail: [26, 54, 65, 34], font: 'sans', align: 'right' },
     plakat: { title: [6, 24, 88, 23], detail: [8, 52, 83, 40], font: 'sans', align: 'left', scale: 1.24 },
+    galerie: { title: [11, 18, 83, 22], detail: [11, 43, 76, 43], font: 'sans', align: 'left' },
+    brief: { title: [11, 23, 78, 20], detail: [11, 46, 75, 35], font: 'times', align: 'left', scale: .9 },
+    buehne: { title: [12, 21, 76, 19], detail: [18, 48, 64, 46], font: 'sans' },
   };
   const seriesFormat = format === 'save-date-mobile' ? 'save-date' : format;
   const layout = { ...layouts[style], ...seriesLayouts[style]?.[seriesFormat] };
@@ -112,6 +118,9 @@ export function makeTemplate(style, format, id) {
       element('text', '❦', 36, 82, 28, 8, '#725136', 14)],
     zweiklang: () => [element('shape', '', 0, 0, 53, 100, accent, 12)],
     plakat: () => [element('shape', '', 0, 20, 100, 30, accent, 12)],
+    galerie: () => [element('shape', '', 0, 0, 6, 100, accent, 12)],
+    brief: () => [element('shape', '', 6, 17, 88, 70, accent, 12), element('text', '✉', 73, 82, 16, 13, ink, 17)],
+    buehne: () => [element('shape', '', 0, 17, 100, 26, accent, 12), element('text', '✧', 7, 45, 10, 14, '#e6c6fb', 17)],
   };
   // Das A1-Schild zeigt diesen Bereich als flache Kopfzeile.
   const titleSize = format === 'poster' ? 16 : style === 'foto' && format === 'card' ? 22 : wide ? 28 : format === 'menu' ? 29 : 38;
