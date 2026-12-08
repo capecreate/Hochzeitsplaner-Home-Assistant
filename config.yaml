@@ -1,5 +1,5 @@
 name: Hochzeitsplaner
-version: "1.0.9"
+version: "1.0.10"
 slug: hochzeitsplaner
 description: Private Hochzeitsplanung mit optionaler Online-Rückmeldung
 url: https://github.com/capecreate/Hochzeitsplaner-Home-Assistant
@@ -9,6 +9,7 @@ arch:
 startup: application
 init: true
 ingress: true
+ingress_entry: index.html
 ingress_port: 8099
 panel_title: Hochzeitsplaner
 panel_icon: mdi:ring

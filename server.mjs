@@ -8,6 +8,7 @@ import { makeGuestService, newGuestLink } from './guest-service.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/index.html', ['index.html', 'text/html']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/seating.js', ['seating.js', 'text/javascript']],
   ['/cards.mjs', ['cards.mjs', 'text/javascript']],

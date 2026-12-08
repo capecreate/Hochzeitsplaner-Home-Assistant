@@ -554,10 +554,10 @@ function designs() {
   const designSettingsOpen = main.querySelector('.design-settings[open]')?.dataset.design === draft.id;
   const textControls = draft.elements.filter(item => item.kind === 'text').map(item =>
     button(html(cardText(item.content, exampleFields(draft.format)).split('\n')[0].trim().slice(0, 45) || 'Leerer Text'), 'edit-design-text:' + item.id));
-  return intro('Designstudio', 'Gestalte die Druckfläche und exportiere sie über den PDF-Druck deines Browsers.') +
+  return intro('Designstudio', 'Tippe auf einen Text oder ein Foto auf der Karte, um es zu bearbeiten.') +
     '<div class="bar"><div class="actions">' + button('← Entwürfe', 'exit-editor') + button('Text', 'add-text') + button('Form', 'add-shape') +
     button('Bild', 'add-image') + '<button type="button" data-action="undo-design"' + (undoStack.length ? '' : ' disabled') +
-    '>Rückgängig</button></div><div class="actions">' + (draft.format === 'poster' ? '<a href="#seating">Zur Sitzplanung</a>' : button('Drucken / PDF', 'print')) + button('Speichern', 'save-design', 'primary') +
+    '>Rückgängig</button></div><div class="actions">' + (draft.format === 'poster' ? '<a href="#seating">Zur Sitzplanung</a>' : button('Vorschau und Ausgabe', 'print')) + button('Speichern', 'save-design', 'primary') +
     '</div></div><div class="editor"><div class="board-shell">' + board(draft, true) + '</div><section class="card stack"><h2>Entwurf bearbeiten</h2>' +
     '<p class="muted" id="draft-status" role="status"></p>' +
     '<div class="quick-preview" aria-hidden="true">' + board(draft, false) + '</div><div class="quick-editor stack">' +
@@ -584,6 +584,7 @@ function designs() {
         .map(field => button('+ ' + (field === 'Ueberschrift' ? 'Überschrift' : field), 'card-field:' + field)).join('') + '</div>' +
       input('Schriftgröße', 'element-size', e.size, 'number', 'min="8" max="120"') +
       select('Textausrichtung', 'element-align', { left: 'Links', '': 'Mittig', right: 'Rechts' }, e.align ?? '') : '') +
+      (e.kind === 'image' ? '<div>' + button('Foto ersetzen', 'replace-photo:' + e.id) + '</div>' : '') +
       (e.photoSlot && e.kind === 'image' ? '<div class="stack">' +
         input('Fotoausschnitt waagrecht', 'element-photoX', e.photoX ?? 50, 'range', 'min="0" max="100"') +
         input('Fotoausschnitt senkrecht', 'element-photoY', e.photoY ?? 50, 'range', 'min="0" max="100"') +
@@ -904,7 +905,17 @@ const actions = {
     draft = null;
     render();
   },
-  element: id => { selected = id; render(); main.querySelector('[data-action="element:' + id + '"]')?.focus(); },
+  element: id => {
+    const item = draft.elements.find(element => element.id === id);
+    if (!item) return;
+    if (item.kind === 'text') { actions['edit-design-text'](id); return; }
+    if (item.photoSlot && item.kind !== 'image') { actions['replace-photo'](id); return; }
+    selected = id;
+    render();
+    const control = item.kind === 'image' ? main.querySelector('[data-action="replace-photo:' + id + '"]') :
+      main.querySelector('[data-action="element:' + id + '"]');
+    control?.focus();
+  },
   'edit-design-text': id => { selected = id; render(); main.querySelector('[name="element-content"]')?.focus(); },
   'add-text': () => addElement('text', 'Dein Text'),
   'add-shape': () => addElement('shape', ''),
@@ -914,9 +925,10 @@ const actions = {
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('Dieses Bildformat wird nicht unterstützt.');
       addElement('image', await readData(image, 5 * 1024 * 1024));
     }),
-  'cover-photo': () => modal('Foto für Vorlage auswählen', '<label>PNG, JPEG oder WebP (bis 5 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp" required></label>',
+  'cover-photo': () => actions['replace-photo'](draft.elements.find(e => e.photoSlot)?.id),
+  'replace-photo': id => modal('Foto auswählen', '<label>PNG, JPEG oder WebP (bis 5 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp" required></label>',
     async form => {
-      const photo = draft.elements.find(e => e.photoSlot);
+      const photo = draft.elements.find(e => e.id === id && (e.photoSlot || e.kind === 'image'));
       const image = form.get('image');
       if (!photo || !['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('Wähle ein geeignetes Foto aus.');
       const content = await readData(image, 5 * 1024 * 1024);
@@ -1207,11 +1219,29 @@ window.addEventListener('hashchange', () => {
   focusGuestSearch = false;
 });
 window.addEventListener('pagehide', persistDraft);
-try {
-  const response = await api('state');
-  if (!response.ok) throw new Error();
-  state = await response.json();
-  render();
-} catch {
-  main.textContent = 'Die Projektdaten konnten nicht geladen werden. Prüfe, ob der lokale Server läuft, und lade diese Seite neu.';
+async function loadProject() {
+  for (const delay of [0, 400, 900]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const response = await api('state', { signal: controller.signal, cache: 'no-store' });
+      if (response.ok) return await response.json();
+      if (![401, 502, 503, 504].includes(response.status)) break;
+    } catch { /* Kurze Start- und Verbindungsfehler erneut versuchen. */ }
+    finally { clearTimeout(timeout); }
+  }
+  throw new Error('Die Planung konnte nicht geladen werden.');
 }
+async function startProject() {
+  main.innerHTML = '<p role="status">Planung wird geladen …</p>';
+  try {
+    state = await loadProject();
+    render();
+  } catch {
+    main.innerHTML = '<p role="alert">Die Planung konnte nicht geladen werden. Prüfe die Verbindung und versuche es erneut.</p>' +
+      '<button type="button" class="primary" id="retry-start">Erneut versuchen</button>';
+    main.querySelector('#retry-start').addEventListener('click', startProject, { once: true });
+  }
+}
+await startProject();
