@@ -21,6 +21,13 @@ export const templateStyles = {
   galerie: { name: 'Galerie', paper: '#f7f7f5', ink: '#191919', accent: '#202020' },
   brief: { name: 'Liebesbrief', paper: '#f9eee0', ink: '#53352e', accent: '#e8caba' },
   buehne: { name: 'Bühne', paper: '#28203f', ink: '#fff8ee', accent: '#6f4386' },
+  leinen: { name: 'Leinen', paper: '#f1eadc', ink: '#3a3028', accent: '#cfb99c' },
+  riviera: { name: 'Riviera', paper: '#e8f5f2', ink: '#113c49', accent: '#98d2ce' },
+  noir: { name: 'Opernabend', paper: '#221920', ink: '#fff0de', accent: '#8f4658' },
+  mosaik: { name: 'Mosaik', paper: '#faf0d8', ink: '#473820', accent: '#d8a76a' },
+  nordlicht: { name: 'Nordlicht', paper: '#e3eafa', ink: '#1e315b', accent: '#b0bde5' },
+  stempel: { name: 'Poststempel', paper: '#fff3de', ink: '#532a24', accent: '#ddab92' },
+  promenade: { name: 'Promenade', paper: '#eef0d7', ink: '#344425', accent: '#b9c68a' },
 };
 
 export const styleDescriptions = {
@@ -37,6 +44,13 @@ export const styleDescriptions = {
   galerie: 'Schwarz-Weiß mit breitem Rand und präzisem Satz',
   brief: 'Warmer Papierton, Briefsatz und stilisiertes Siegel',
   buehne: 'Große Bühne für den Titel und eine eigene Fläche für Details',
+  leinen: 'Warmer Naturton mit asymmetrischer Papierkante',
+  riviera: 'Heller Küstenstil mit breitem oberen Band',
+  noir: 'Dunkle Karte mit zwei vertikalen Akzenten und Serifensatz',
+  mosaik: 'Versetzte geometrische Felder an zwei Ecken',
+  nordlicht: 'Kühle Typografie mit einer breiten Seitenfläche',
+  stempel: 'Briefmarkenmotiv mit linksbündigem Satz',
+  promenade: 'Zentrierte Karte mit botanischem Abschluss',
 };
 
 export const saveDateFormats = { 'save-date': 'Save-the-Date (A6)', 'save-date-mobile': 'Save-the-Date (Handy)' };
@@ -102,6 +116,13 @@ export function makeTemplate(style, format, id) {
     galerie: { title: [11, 18, 83, 22], detail: [11, 43, 76, 43], font: 'sans', align: 'left' },
     brief: { title: [11, 23, 78, 20], detail: [11, 46, 75, 35], font: 'times', align: 'left', scale: .9 },
     buehne: { title: [12, 21, 76, 19], detail: [18, 48, 64, 46], font: 'sans' },
+    leinen: { title: [13, 22, 75, 22], detail: [13, 53, 78, 35], align: 'left', font: 'times' },
+    riviera: { title: [10, 28, 79, 24], detail: [20, 56, 70, 32], font: 'sans', align: 'right' },
+    noir: { title: [19, 22, 62, 24], detail: [20, 50, 60, 39], font: 'times' },
+    mosaik: { title: [19, 23, 68, 23], detail: [11, 51, 72, 39], align: 'left', font: 'sans' },
+    nordlicht: { title: [29, 22, 65, 24], detail: [31, 51, 61, 43], align: 'left', font: 'sans' },
+    stempel: { title: [10, 28, 80, 19], detail: [10, 51, 71, 37], align: 'left', font: 'times' },
+    promenade: { title: [16, 23, 68, 20], detail: [18, 48, 64, 34], font: 'times' },
   };
   const seriesFormat = format === 'save-date-mobile' ? 'save-date' : format;
   const layout = { ...layouts[style], ...seriesLayouts[style]?.[seriesFormat] };
@@ -121,6 +142,13 @@ export function makeTemplate(style, format, id) {
     galerie: () => [element('shape', '', 0, 0, 6, 100, accent, 12)],
     brief: () => [element('shape', '', 6, 17, 88, 70, accent, 12), element('text', '✉', 73, 82, 16, 13, ink, 17)],
     buehne: () => [element('shape', '', 0, 17, 100, 26, accent, 12), element('text', '✧', 7, 45, 10, 14, '#e6c6fb', 17)],
+    leinen: () => [element('shape', '', 0, 0, 7, 100, accent, 12), element('shape', '', 7, 92, 63, 8, accent, 12)],
+    riviera: () => [element('shape', '', 0, 0, 100, 12, accent, 12), element('text', '≋', 12, 89, 26, 10, ink, 15)],
+    noir: () => [element('shape', '', 8, 15, 5, 72, accent, 12), element('shape', '', 87, 15, 5, 72, accent, 12)],
+    mosaik: () => [element('shape', '', 0, 0, 16, 25, accent, 12), element('shape', '', 84, 76, 16, 24, accent, 12)],
+    nordlicht: () => [element('shape', '', 0, 0, 25, 100, accent, 12), element('text', '✦', 6, 70, 12, 13, ink, 18)],
+    stempel: () => [element('text', '✉', 10, 5, 22, 13, ink, 20), element('shape', '', 10, 91, 56, 5, accent, 12)],
+    promenade: () => [element('shape', '', 0, 86, 100, 14, accent, 12), element('text', '❦', 40, 85, 20, 14, ink, 17)],
   };
   // Das A1-Schild zeigt diesen Bereich als flache Kopfzeile.
   const titleSize = format === 'poster' ? 16 : style === 'foto' && format === 'card' ? 22 : wide ? 28 : format === 'menu' ? 29 : 38;

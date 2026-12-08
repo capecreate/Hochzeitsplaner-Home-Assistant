@@ -64,6 +64,12 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
       const { port } = res.socket.address();
       const host = '127.0.0.1:' + port;
       if (ingress ? req.socket.remoteAddress !== '172.30.32.2' : req.headers.host !== host) return res.writeHead(403).end();
+      const path = req.url.split('?', 1)[0];
+      if (ingress && req.method === 'GET') {
+        const phase = path === '/' || path === '/index.html' ? 'Startseite' :
+          path === '/app.js' ? 'App-Modul' : path === '/api/state' ? 'Projektdaten' : '';
+        if (phase) res.once('finish', () => console.info('Ingress · ' + phase + ' · HTTP ' + res.statusCode));
+      }
       const sameOrigin = () => ingress ? Boolean(/^https?:\/\//.test(req.headers.origin ?? '') &&
         req.headers['x-wedding-request'] === '1' && [undefined, 'same-origin'].includes(req.headers['sec-fetch-site'])) :
         req.headers.origin === 'http://' + host;
@@ -99,7 +105,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
         if (saved !== 200) return res.writeHead(409).end(JSON.stringify({ error: 'Die Daten wurden inzwischen geändert. Lade die Seite neu.' }));
         return res.end(JSON.stringify(state));
       }
-      const asset = assets.get(req.url.split('?', 1)[0]);
+      const asset = assets.get(path);
       if (req.method !== 'GET' || !asset) return res.writeHead(404).end();
       res.setHeader('Content-Type', asset[1] + '; charset=utf-8');
       res.end(await readFile(new URL(asset[0], publicDir)));

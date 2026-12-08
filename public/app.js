@@ -17,6 +17,8 @@ import { createEventPrep } from './event-prep.mjs';
 import { createGuestLinks } from './guest-links.mjs';
 import { localId as uid } from './local-id.mjs';
 
+if (window.parent !== window) document.documentElement.classList.add('embedded');
+
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const status = document.querySelector('#status');

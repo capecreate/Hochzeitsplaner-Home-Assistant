@@ -214,6 +214,11 @@ form:has(.series-gray:checked) .stationery-grid .board { filter: grayscale(1); }
 .personal-card-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
 .personal-card-sheet .card-board { width: 100%; }
 @media screen and (max-width: 850px) {
+  html.embedded { height: 100%; overflow: hidden; }
+  html.embedded body {
+    height: 100%; overflow-y: auto; overscroll-behavior-y: contain;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
   .template-comparison, .stationery-grid { grid-template-columns: minmax(0, 1fr); }
   .quick-preview {
     display: block; position: sticky; top: 0; z-index: 3; padding-block: .4rem;
