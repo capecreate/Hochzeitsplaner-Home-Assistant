@@ -4,6 +4,14 @@ export const emblems = {
   linie: 'Linie · klare Typografie',
   facette: 'Facette · Art-déco-Raute',
   staffel: 'Staffel · versetzte Initialen',
+  siegel: 'Siegel · dunkles Monogramm',
+  rahmen: 'Rahmen · Schmuckkante',
+};
+export const weddingPalettes = {
+  salbei: { name: 'Salbei und Creme', paper: '#fbf7ed', ink: '#3e593f', accent: '#a5b599' },
+  abend: { name: 'Mitternacht und Gold', paper: '#192a43', ink: '#fff5db', accent: '#d1aa63' },
+  rose: { name: 'Rosé und Bordeaux', paper: '#fff3f4', ink: '#57293e', accent: '#d596a7' },
+  pur: { name: 'Schwarz und Elfenbein', paper: '#f9f7f0', ink: '#242322', accent: '#ae9b7a' },
 };
 export const fonts = { serif: 'Georgia', sans: 'Systemschrift', times: 'Times New Roman' };
 export const emblemPositions = { 'top-right': 'Oben rechts', 'top-left': 'Oben links', 'bottom-right': 'Unten rechts', 'bottom-left': 'Unten links' };
