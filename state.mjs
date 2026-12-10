@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { validAssignments } from './public/seating-model.mjs';
-import { invoiceBalance } from './public/budget-model.mjs';
+import { invoiceBalance, packageItemGross } from './public/budget-model.mjs';
 import { defaultStyle, emblemPositions, emblems, fonts } from './public/wedding-style.mjs';
 import { emptyWeddingDay, venueLabels } from './public/wedding-day.mjs';
-import { saveDateFormats } from './public/design-templates.mjs';
+import { saveDateFormats, stationerySeries } from './public/design-templates.mjs';
 
 const tasks = {
   'Grundplanung': ['Hochzeitsdatum festlegen', 'Location auswählen', 'Vertrag für die Location ablegen', 'Budget und Puffer festlegen'],
@@ -71,6 +71,8 @@ export function validate(state) {
       !unique(state.designs, d => field(d.title, 160) && (['a5', 'a4', 'a1', 'card', 'section', 'poster', 'menu', 'timeline'].includes(d.format) ||
         Object.hasOwn(saveDateFormats, d.format)) &&
         (d.font === undefined || Object.hasOwn(fonts, d.font)) &&
+        (d.artwork === undefined || Object.hasOwn(stationerySeries, d.artwork)) &&
+        (d.emblem === undefined || Object.hasOwn(emblems, d.emblem)) &&
         (d.emblemPosition === undefined || Object.hasOwn(emblemPositions, d.emblemPosition)) &&
         color(d.background) && unique(d.elements, element))) {
     throw new Error('Ungültige Projektdaten.');
@@ -106,7 +108,17 @@ export function validate(state) {
   if (!budget || !(budget.target === null || cents(budget.target)) ||
       !unique(budget.offers, o => field(o.vendor, 120) && field(o.category, 100) &&
         string(o.scope, 500) && string(o.basis, 160) && string(o.extras, 500) && string(o.note, 500) &&
-        (o.amount === null || cents(o.amount)) && typeof o.booked === 'boolean' && doc(o.document)) ||
+        (o.amount === null || cents(o.amount)) && typeof o.booked === 'boolean' && doc(o.document) &&
+        (o.documents === undefined || (Array.isArray(o.documents) && new Set(o.documents).size === o.documents.length &&
+          o.documents.every(id => id !== '' && doc(id)))) &&
+        (o.items === undefined || (Array.isArray(o.items) && o.items.length <= 100 && unique(o.items, item =>
+          field(item.title, 160) && string(item.category, 100) && ['included', 'extra', 'optional'].includes(item.kind) &&
+          (item.costKind === undefined || ['', 'fixed', 'variable', 'estimated'].includes(item.costKind)) &&
+          (item.amount === null || cents(item.amount)) &&
+          (item.price == null || (item.amount === null && cents(item.price.unitCents) &&
+            Number.isInteger(item.price.quantityMillis) && item.price.quantityMillis > 0 && item.price.quantityMillis <= 10000000 &&
+            Number.isInteger(item.price.taxBasisPoints) && item.price.taxBasisPoints >= 0 && item.price.taxBasisPoints <= 10000 &&
+            ['net', 'gross'].includes(item.price.basis) && cents(packageItemGross(item)))))))) ||
       !unique(budget.invoices, i => field(i.title, 160) && budget.offers.some(o => o.id === i.offer) &&
         cents(i.amount) && i.amount > 0 && date(i.due) && doc(i.document)) ||
       !unique(budget.payments, p => budget.invoices.some(i => i.id === p.invoice) &&

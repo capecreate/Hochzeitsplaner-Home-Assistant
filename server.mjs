@@ -30,8 +30,10 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
 ]);
 for (const index of [1, 2, 3, 4]) {
-  const file = 'papeterie-stilfotos-' + index + '.jpg';
-  assets.set('/' + file, [file, 'image/jpeg']);
+  for (const prefix of ['papeterie-stilfotos-', 'papeterie-druckmotive-']) {
+    const file = prefix + index + '.jpg';
+    assets.set('/' + file, [file, 'image/jpeg']);
+  }
 }
 const publicDir = new URL('./public/', import.meta.url);
 const limit = 48 * 1024 * 1024;

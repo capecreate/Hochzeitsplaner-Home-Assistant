@@ -93,6 +93,12 @@ export const templateFormats = {
 export const stationerySeries = Object.fromEntries(Object.entries(templateStyles).map(([key, { name }]) =>
   [key, key === 'foto' ? 'Fotostrecke' : key === 'festlich' ? 'Festliche Papeterie' : name]));
 export const stationeryFormats = ['save-date', 'a5', 'menu', 'card', 'timeline'];
+export const stationeryArtSheets = [
+  ['olive', 'eukalyptus', 'datumsband', 'naturpapier', 'leinentinte', 'schwarzcreme'],
+  ['klassisch', 'foto', 'festlich', 'leinen', 'wildblumen', 'pergament'],
+  ['wachssiegel', 'kalenderblatt', 'baendchen', 'kalligrafie', 'feinersatz', 'zeitlinie'],
+  ['botanisch', 'baumwolle'],
+];
 const seriesLayouts = {
   modern: {
     'save-date': { title: [9, 25, 82, 27], detail: [9, 58, 76, 26] },
@@ -197,7 +203,7 @@ export function makeTemplate(style, format, id, schedule = []) {
         ...(custom?.[7] ? [element('text', custom[7], 10, 3, 25, 8, accent, 21)] : []),
         ...slots.flatMap((event, index) => {
           const y = 31 + index * 8;
-          return [text(markers[index], [7, y, 10, 8], 17), text(event.time + (event.nextDay ? '*' : ''), [26, y, 17, 8], 14, 'left'),
+          return [{ ...text(markers[index], [7, y, 10, 8], 17), ornament: true }, text(event.time + (event.nextDay ? '*' : ''), [26, y, 17, 8], 14, 'left'),
             text(event.title, [45, y, 49, 8], 14, 'left')];
         }),
         ...(!slots.length ? [text('Noch keine Programmpunkte eingetragen', [26, 34, 65, 20], 16, 'left')] : []),
@@ -217,4 +223,26 @@ export function makeTemplate(style, format, id, schedule = []) {
       text(main, layout.title, Math.round(titleSize * (layout.scale ?? 1)), layout.align),
       text(detail, layout.detail, detailSize, layout.align)],
   };
+}
+
+export function makeIllustratedTemplate(style, format, id, schedule = []) {
+  const design = makeTemplate(style, format, id, schedule);
+  const color = templateStyles[style].ink;
+  const specialDate = style === 'datumsband' && Object.hasOwn(saveDateFormats, format);
+  const textCount = specialDate ? 4 : Object.hasOwn(saveDateFormats, format) ? 3 : 2;
+  if (format === 'timeline') {
+    if (newSets[style]?.[7]) design.elements.splice(2, 1);
+    design.elements[0].color = '#ddd3bf';
+  } else {
+    design.elements = design.elements.slice(-textCount);
+    if (style === 'foto') {
+      if (Object.hasOwn(saveDateFormats, format)) Object.assign(design.elements[0], { x: 15, y: 13, w: 70 });
+      Object.assign(design.elements.at(-2), { x: 14, y: 24, w: 72, h: 18 });
+      Object.assign(design.elements.at(-1), { x: 14, y: 45, w: 72, h: format === 'menu' ? 28 : 23 });
+    }
+  }
+  for (const element of design.elements) {
+    if (element.kind === 'text') element.color = color === '#fffaf1' ? '#263a32' : color;
+  }
+  return { ...design, artwork: style };
 }

@@ -4,7 +4,7 @@ import { prepareGuests, readGuestFile } from './guest-import.mjs';
 import { createBudget } from './budget.js';
 import { invoiceBalance } from './budget-model.mjs';
 import { cardFields, cardText } from './cards.mjs';
-import { makeTemplate, posterFields, profileFields, saveDateFormats, sectionFields, stationeryFormats, stationerySeries,
+import { makeIllustratedTemplate, posterFields, profileFields, saveDateFormats, sectionFields, stationeryArtSheets, stationeryFormats, stationerySeries,
   styleDescriptions, templateFormats } from './design-templates.mjs';
 import { alignElement, emblemOverlapsContent, layerIndex, transformElement } from './design-editor.mjs';
 import { defaultStyle, emblemMarkup, emblemPositions, emblems, fonts } from './wedding-style.mjs';
@@ -52,13 +52,7 @@ let demo = false;
 let realState;
 let changingMode = false;
 let responseFilter = '';
-let galleryFormat = 'photos';
-const stationeryPhotoSheets = [
-  ['olive', 'eukalyptus', 'datumsband', 'naturpapier', 'leinentinte', 'schwarzcreme'],
-  ['klassisch', 'foto', 'festlich', 'leinen', 'wildblumen', 'pergament'],
-  ['wachssiegel', 'kalenderblatt', 'baendchen', 'kalligrafie', 'feinersatz', 'zeitlinie'],
-  ['botanisch', 'baumwolle'],
-];
+let galleryFormat = 'a5';
 
 let stationeryChoice = 'botanisch';
 let draftTimer;
@@ -184,6 +178,7 @@ function remove(key, id, label) {
       next.tasks.forEach(task => { task.documents = task.documents.filter(doc => doc !== id); });
       for (const entry of [...next.budget.offers, ...next.budget.invoices]) {
         if (entry.document === id) entry.document = '';
+        if (entry.documents) entry.documents = entry.documents.filter(document => document !== id);
       }
     }
   }, 'Gelöscht.'), 'Löschen');
@@ -372,7 +367,8 @@ function documents() {
   return intro('Dokumente', 'Angebote, Verträge, Rechnungen und fertige Entwürfe lokal ablegen.') +
     '<section class="card"><div class="bar"><h2>Ablage</h2>' + button('Dokument hinzufügen', 'upload', 'primary') + '</div>' +
     (state.documents.length ? state.documents.map(d => '<div class="row"><div><strong>' + html(d.name) + '</strong></div>' +
-      button('Herunterladen', 'download:' + d.id) + button('Löschen', 'del-doc:' + d.id) + '</div>').join('') : '<p class="muted">Noch keine Dokumente abgelegt.</p>') + '</section>';
+      button('Öffnen und zuordnen', 'budget-document:' + d.id) + button('Herunterladen', 'download:' + d.id) +
+      button('Löschen', 'del-doc:' + d.id) + '</div>').join('') : '<p class="muted">Noch keine Dokumente abgelegt.</p>') + '</section>';
 }
 
 function readData(file, max) {
@@ -444,7 +440,8 @@ function board(model, interactive, fields = exampleFields(model.format)) {
   const layout = card ? ' card-board' : model.format === 'section' ? ' section-board' : model.format === 'poster' ? ' poster-board' :
     model.format === 'save-date-mobile' ? ' mobile-card-board' : '';
   const font = model.font ?? state.weddingStyle.font;
-  return '<div class="board' + layout + ' font-' + font + '" style="background:' + model.background + '">' + model.elements.map(e => {
+  return '<div class="board' + layout + ' font-' + font + '" style="background:' + model.background + '">' +
+    stationeryArtwork(model.artwork) + model.elements.map(e => {
     const tag = interactive ? 'button' : 'div';
     const text = e.kind === 'text' ? cardText(e.content, fields) : e.content;
     const attrs = interactive ? ' type="button" data-action="element:' + e.id + '" aria-pressed="' +
@@ -460,7 +457,7 @@ function board(model, interactive, fields = exampleFields(model.format)) {
         '%;transform:scale(' + (e.photoScale ?? 100) / 100 + ')"' : '') + '>' :
         e.photoSlot ? '<span class="photo-placeholder">Platz für euer Foto</span>' : html(text)) + '</' + tag + '>';
   }).join('') + '<div class="board-emblem emblem-position-' + (model.emblemPosition ?? 'top-right') + '">' +
-    emblemMarkup(state.weddingStyle.emblem, state.profile.names) + '</div>' +
+    emblemMarkup(model.emblem ?? state.weddingStyle.emblem, state.profile.names) + '</div>' +
     (interactive ? resizeHandle(model) : '') + '</div>';
 }
 
@@ -479,18 +476,29 @@ function refreshEmblemWarning() {
 }
 
 function templateFor(style, format) {
-  return makeTemplate(style, format, uid, orderEvents(state.schedule));
+  return makeIllustratedTemplate(style, format, uid, orderEvents(state.schedule));
+}
+
+function stationeryArtwork(style) {
+  const sheet = stationeryArtSheets.findIndex(keys => keys.includes(style));
+  if (sheet < 0) return '';
+  const cell = stationeryArtSheets[sheet].indexOf(style);
+  const columns = sheet === 3 ? 2 : 3;
+  const rows = sheet === 3 ? 1 : 2;
+  return '<img class="stationery-artwork" alt="" draggable="false" src="./papeterie-druckmotive-' + (sheet + 1) +
+    '.jpg" style="width:' + 100 * columns + '%;height:' + 100 * rows + '%;left:' + (-100 * (cell % columns)) +
+    '%;top:' + (-100 * Math.floor(cell / columns)) + '%">';
 }
 
 function stationeryPhoto(style) {
-  const sheet = stationeryPhotoSheets.findIndex(keys => keys.includes(style));
-  const cell = stationeryPhotoSheets[sheet].indexOf(style);
+  const sheet = stationeryArtSheets.findIndex(keys => keys.includes(style));
+  const cell = stationeryArtSheets[sheet].indexOf(style);
   return '<div class="stationery-photo stationery-photo-' + (sheet + 1) + '" aria-hidden="true" style="--column:' +
     cell % 3 + ';--row:' + Math.floor(cell / 3) + '"></div>';
 }
 
 function templateGallery() {
-  const tiles = stationeryPhotoSheets.flat().map(key =>
+  const tiles = stationeryArtSheets.flat().map(key =>
     '<article class="card template-tile stack">' + (galleryFormat === 'photos' ? stationeryPhoto(key) :
     '<div class="template-preview" aria-hidden="true">' + board(templateFor(key, galleryFormat), false) + '</div>') +
     '<button type="button" class="template-select" data-action="stationery-series:' + key +
@@ -519,6 +527,7 @@ function designs() {
       button('Löschen', 'del-design:' + d.id) + '</div>').join('') :
       '<p class="muted">Deine gespeicherten Entwürfe erscheinen hier.</p>') + '</section>' +
     templateGallery();
+  if (draft.artwork) return illustratedEditor();
   const e = draft.elements.find(item => item.id === selected);
   const designSettingsOpen = main.querySelector('.design-settings[open]')?.dataset.design === draft.id;
   const textControls = draft.elements.filter(item => item.kind === 'text').map(item =>
@@ -571,6 +580,24 @@ function designs() {
       '<button type="button" data-action="layer-up"' + (layerIndex(draft.elements, selected, 1) ? '' : ' disabled') + '>Eine Ebene nach vorn</button>' +
       '</div></div></details>' + button('Element entfernen', 'del-element') : '<p class="muted">Wähle ein Element auf der Druckfläche aus.</p>') +
     '</section></div><div class="quick-save">' + button('Entwurf speichern', 'save-design', 'primary') + '</div>';
+}
+
+function illustratedEditor() {
+  const fields = exampleFields(draft.format);
+  const controls = draft.elements.filter(element => element.kind === 'text' && !element.ornament).map((element, index) =>
+    '<label>Text ' + (index + 1) + '<textarea name="artwork-text" data-text-id="' + html(element.id) +
+    '" maxlength="1000" rows="' + Math.min(7, Math.max(2, element.content.split('\n').length)) + '">' +
+    html(cardText(element.content, fields)) + '</textarea></label>').join('');
+  return intro('Designstudio', 'Bearbeite die Texte oder wähle ein Emblem. Das Druckmotiv ist fest vorgegeben.') +
+    '<div class="bar"><div class="actions">' + button('← Entwürfe', 'exit-editor') +
+    '<button type="button" data-action="undo-design"' + (undoStack.length ? '' : ' disabled') + '>Rückgängig</button></div>' +
+    '<div class="actions">' + button('Vorschau und Ausgabe', 'print') + button('Speichern', 'save-design', 'primary') +
+    '</div></div><div class="editor"><div class="board-shell">' + board(draft, false) + '</div>' +
+    '<section class="card stack"><h2>Texte und Emblem</h2><p class="muted" id="draft-status" role="status"></p>' +
+    input('Name des Entwurfs', 'design-title', draft.title, 'text', 'maxlength="160"') +
+    select('Emblem für diese Karte', 'artwork-emblem', { '': 'Emblem der Hochzeit', ...emblems }, draft.emblem ?? '') +
+    '<p class="muted">Vorausgefüllte Profil- und Sitzplandaten bleiben verknüpft, bis du den jeweiligen Text bearbeitest.</p>' +
+    controls + '</section></div><div class="quick-save">' + button('Entwurf speichern', 'save-design', 'primary') + '</div>';
 }
 
 function settings() {
@@ -771,17 +798,9 @@ const actions = {
     modal('Set vorbereiten', '<p>' + html(profile.names) + ' · ' + html(profile.date ? todayFormat(profile.date) : profile.year) +
       '</p><p class="muted">Die Karten verwenden die Namen, das Datum und das Emblem aus dem Hochzeitsprofil.</p>' +
       button('Hochzeitsprofil bearbeiten', 'series-profile') +
-      (style === 'foto' ? '<label>Ein Foto für alle Karten (optional, bis 2 MB)<input type="file" name="series-photo" accept="image/png,image/jpeg,image/webp"></label>' : '') +
       '<p>Save-the-Date, Einladung, Menükarte, Tischkarte und Ablaufkarte werden als neue Entwürfe gespeichert.</p>',
-    async form => {
-      const photo = form.get('series-photo');
-      let content = '';
-      if (photo?.size) {
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(photo.type)) throw new Error('Wähle ein geeignetes Foto aus.');
-        content = await readData(photo, 2 * 1024 * 1024);
-      }
+    async () => {
       const cards = stationeryFormats.map(format => templateFor(style, format));
-      if (content) cards.flatMap(card => card.elements.filter(element => element.photoSlot)).forEach(slot => Object.assign(slot, { kind: 'image', content }));
       await save(next => { next.designs.push(...cards); }, 'Fünf Karten als eigene Entwürfe gespeichert.');
       return () => openDraft(structuredClone(cards[0]));
     }, 'Fünf Karten anlegen');
@@ -887,10 +906,15 @@ const actions = {
       select('Ausgabeziel', 'output-target', { print: 'Druckkarte (A6)', phone: 'Handykarte (4:5 PDF)' },
         draft.format === 'save-date-mobile' ? 'phone' : 'print') : '') +
       '<div class="output-preview board-shell">' + content + '</div><div class="output-check" role="status"></div>',
-    form => {
+    async form => {
       const target = form.get('output-target');
       const model = target ? { ...draft, format: target === 'phone' ? 'save-date-mobile' : 'save-date' } : draft;
       const pageSize = printSizes[model.format];
+      const artwork = dialog.querySelector('.output-preview .stationery-artwork');
+      if (artwork) {
+        try { await artwork.decode(); }
+        catch { throw new Error('Das Druckmotiv konnte nicht geladen werden. Öffne die Ausgabe erneut.'); }
+      }
       return () => printSheet('<div class="single-design" style="--print-height:' + pageSize.split(' ')[1] + '">' +
         board(model, false) + '</div>', pageSize);
     }, 'Drucken / PDF');
@@ -900,7 +924,7 @@ const actions = {
       if (target) preview.innerHTML = board({ ...draft, format: target.value === 'phone' ? 'save-date-mobile' : 'save-date' }, false);
       const warnings = [];
       if (draft.elements.some(e => e.photoSlot && e.kind !== 'image')) warnings.push('Die Fotofläche ist leer.');
-      if (!state.profile.date && draft.elements.some(e => e.kind === 'text' && e.content.includes('{{Datum}}'))) {
+      if (!state.profile.date && draft.elements.some(e => e.kind === 'text' && /\{\{(?:Datum|Datumsband)\}\}/.test(e.content))) {
         warnings.push('Im Hochzeitsprofil fehlt das genaue Datum. Die Karte zeigt das Jahr.');
       }
       const clipped = [...preview.querySelectorAll('.text-element')].some(element => {
@@ -1017,6 +1041,14 @@ main.addEventListener('input', event => {
   if (name === 'guest-search') {
     filter = value;
     document.querySelector('#guest-rows').innerHTML = guestRows();
+  } else if (draft?.artwork && name === 'artwork-text') {
+    const element = draft.elements.find(item => item.id === event.target.dataset.textId);
+    if (element?.kind === 'text' && !element.ornament && event.target.checkValidity()) {
+      rememberField(event.target);
+      element.content = value;
+      queueDraft();
+      main.querySelector('.board-shell').innerHTML = board(draft, false);
+    }
   } else if (draft && name === 'design-title' && draft.title !== value) {
     rememberField(event.target);
     draft.title = value;
@@ -1060,6 +1092,12 @@ main.addEventListener('change', async event => {
     galleryFormat = target.value;
     render();
     main.querySelector('[name="gallery-format"]')?.focus();
+  } else if (draft?.artwork && target.name === 'artwork-emblem') {
+    remember();
+    if (target.value) draft.emblem = target.value;
+    else delete draft.emblem;
+    queueDraft();
+    main.querySelector('.board-shell').innerHTML = board(draft, false);
   } else if (target.name === 'guest-response') {
     responseFilter = target.value;
     document.querySelector('#guest-rows').innerHTML = guestRows();

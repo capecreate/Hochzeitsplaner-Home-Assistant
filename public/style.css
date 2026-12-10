@@ -126,6 +126,7 @@ fieldset { margin: 0; min-inline-size: 0; border: 1px solid var(--line); border-
 .editor { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: 1rem; align-items: start; }
 .board-shell { padding: clamp(.6rem, 3vw, 2rem); background: #eeece4; border-radius: .85rem; }
 .board { width: min(100%, 33rem); aspect-ratio: 1 / 1.414; position: relative; margin: auto; overflow: hidden; container-type: inline-size; box-shadow: 0 4px 18px #252c221a; }
+.stationery-artwork { position: absolute; max-width: none; pointer-events: none; }
 .element { position: absolute; display: grid; place-items: center; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; font-family: var(--serif); line-height: 1.05; }
 button.element { border: 0; border-radius: 0; background: transparent; padding: 0; }
 .board-shell button.element { cursor: move; touch-action: none; user-select: none; }
