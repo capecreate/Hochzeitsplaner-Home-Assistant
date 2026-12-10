@@ -100,6 +100,24 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
         };
         return res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : file.data);
       }
+      const documentLink = /^\/api\/documents\/([a-z0-9-]{1,64})$/i.exec(path);
+      if (documentLink && ['GET', 'HEAD'].includes(req.method)) {
+        const document = state.documents.find(item => item.id === documentLink[1]);
+        if (!document) return res.writeHead(404).end();
+        const data = Buffer.from(document.data, 'base64');
+        const pdf = data.subarray(0, 5).toString() === '%PDF-';
+        const inline = pdf && new URLSearchParams(req.url.split('?')[1]).has('preview');
+        const asciiName = document.name.replace(/[^a-z0-9._ -]/gi, '_');
+        const encodedName = encodeURIComponent(document.name.toWellFormed()).replace(/['()*]/g, character =>
+          '%' + character.charCodeAt(0).toString(16).toUpperCase());
+        return res.writeHead(200, {
+          'Content-Type': pdf ? 'application/pdf' : 'application/octet-stream',
+          'Content-Length': data.length,
+          'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + asciiName + '"; filename*=UTF-8\'\'' + encodedName,
+          'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+          'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'",
+        }).end(req.method === 'HEAD' ? undefined : data);
+      }
       if (path === '/api/pdf' && req.method === 'POST') {
         if (!sameOrigin() || req.headers['content-type'] !== 'application/json') return res.writeHead(403).end();
         const error = (code, message) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })

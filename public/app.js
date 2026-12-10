@@ -365,12 +365,23 @@ function taskSuggestions(only) {
     }, 'Auswahl übernehmen');
 }
 
+const samplePdfLinks = new Map();
+const pdfDocumentEntry = entry => entry.data.startsWith('JVBERi0');
+const storedDocumentUrl = id => new URL('./api/documents/' + id, import.meta.url);
+
+function documentDownloadLink(doc) {
+  const url = demo ? samplePdfLinks.get(doc.id) : storedDocumentUrl(doc.id);
+  if (!url) return button('Herunterladen', 'download:' + doc.id);
+  return '<a class="button" href="' + html(url.href + (demo ? '?download' : '')) + '">Herunterladen</a>';
+}
+
 function documents() {
   return intro('Dokumente', 'Angebote, Verträge, Rechnungen und fertige Entwürfe lokal ablegen.') +
     '<section class="card"><div class="bar"><h2>Ablage</h2><div class="actions"><a class="button" href="#budget">Zum Budget</a>' +
     button('Dokument hinzufügen', 'upload', 'primary') + '</div></div>' +
     (state.documents.length ? state.documents.map(d => '<div class="row"><div><strong>' + html(d.name) + '</strong></div>' +
-      button('Öffnen und zuordnen', 'budget-document:' + d.id) + button('Herunterladen', 'download:' + d.id) +
+      (pdfDocumentEntry(d) && (!demo || samplePdfLinks.has(d.id)) ? button('PDF-Vorschau', 'document-pdf:' + d.id) : '') +
+      button('Zuordnen', 'budget-document:' + d.id) + documentDownloadLink(d) +
       button('Löschen', 'del-doc:' + d.id) + '</div>').join('') : '<p class="muted">Noch keine Dokumente abgelegt.</p>') + '</section>';
 }
 
@@ -669,39 +680,33 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
   if (typeof id !== 'string' || !/^[a-f0-9]{48}$/.test(id)) throw new Error('Der PDF-Link konnte nicht erstellt werden.');
   const url = new URL('./api/pdf/' + id, import.meta.url);
   return () => {
-    modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + html(url.href + '?download') +
-      '">PDF herunterladen</a>' +
-      '<button type="button" class="pdf-preview-toggle" aria-controls="pdf-preview" aria-expanded="false">PDF hier öffnen</button>' +
-      '<button type="button" class="pdf-share" hidden>PDF teilen oder sichern</button></div>' +
-      '<iframe id="pdf-preview" class="pdf-preview" title="PDF-Vorschau" hidden></iframe>' +
-      '<p class="muted">Der Link gilt fünf Minuten. Schließe diese Ansicht, um zur Planung zurückzukehren.</p>', () => {}, 'Schließen');
-    const preview = dialog.querySelector('#pdf-preview');
-    const toggle = dialog.querySelector('.pdf-preview-toggle');
-    toggle.addEventListener('click', () => {
-      preview.hidden = !preview.hidden;
-      if (!preview.hidden && !preview.hasAttribute('src')) preview.src = url.href;
-      toggle.setAttribute('aria-expanded', String(!preview.hidden));
-      toggle.textContent = preview.hidden ? 'PDF hier öffnen' : 'PDF-Vorschau ausblenden';
-    });
-    const share = dialog.querySelector('.pdf-share');
-    const status = dialog.querySelector('[role=alert]');
-    if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [new File([''], 'probe.pdf', { type: 'application/pdf' })] })) {
-      void fetch(url, { signal: AbortSignal.timeout(10000) }).then(async response => {
-        if (!response.ok || response.headers.get('Content-Type') !== 'application/pdf' || !share.isConnected) return;
-        const file = new File([await response.blob()], (demo ? 'muster-' : '') + filename + '.pdf', { type: 'application/pdf' });
-        const payload = { files: [file] };
-        if (!navigator.canShare(payload)) return;
-        share.onclick = async () => {
-          try { await navigator.share(payload); }
-          catch (error) {
-            if (error.name !== 'AbortError') status.textContent = 'Teilen konnte nicht geöffnet werden. Wähle PDF herunterladen.';
-          }
-        };
-        share.hidden = false;
-      }).catch(() => {});
-    }
+    const names = { platzuebersicht: 'Platzübersicht', uebergabemappe: 'Übergabemappe', aufbauliste: 'Aufbauliste',
+      raumplan: 'Raumplan', tischkarten: 'Tischkarten', sektionsschilder: 'Sektionsschilder', tagesablauf: 'Tagesablauf',
+      kontaktblatt: 'Kontaktblatt', catering: 'Catering' };
+    const proposedName = (demo ? 'Muster – ' : '') + (names[filename] ?? formats[filename] ?? 'Hochzeitsplaner') +
+      ' – ' + new Intl.DateTimeFormat('sv-SE').format(new Date()) + '.pdf';
+    modal('PDF-Vorschau', pdfPreview(url) + input('Dateiname', 'pdf-name', proposedName, 'text', 'required maxlength="180"'),
+      async form => {
+        const entered = form.get('pdf-name').trim().replace(/[\x00-\x1f<>:"/\\|?*]/g, '-').replace(/\.pdf$/i, '').trim();
+        if (!entered) throw new Error('Gib der PDF einen Dateinamen.');
+        const result = await fetch(url, { signal: AbortSignal.timeout(12000) });
+        if (!result.ok || result.headers.get('Content-Type') !== 'application/pdf') throw new Error('Die Vorschau ist abgelaufen. Erstelle sie erneut.');
+        const blob = await result.blob();
+        const data = (await readData(blob, 10 * 1024 * 1024)).split(',')[1];
+        const doc = { id: uid(), name: entered + '.pdf', data };
+        await save(next => {
+          let suffix = 2;
+          while (next.documents.some(item => item.name.toLowerCase() === doc.name.toLowerCase())) doc.name = entered + ' (' + suffix++ + ').pdf';
+          next.documents.push(doc);
+        }, doc.name + ' in Dokumente gespeichert.');
+        if (demo) samplePdfLinks.set(doc.id, url);
+        return () => { location.hash = 'documents'; };
+      }, 'In Dokumenten speichern');
   };
+}
+
+function pdfPreview(url) {
+  return '<iframe class="pdf-preview" title="PDF-Vorschau" src="' + html(url.href) + '"></iframe>';
 }
 
 const actions = {
@@ -791,6 +796,7 @@ const actions = {
         selected = null;
         undoStack.length = 0;
       }
+      samplePdfLinks.clear();
       demo = !demo;
       filter = group = responseFilter = '';
       fieldEdit = null;
@@ -832,7 +838,20 @@ const actions = {
   }),
   download: id => {
     const doc = state.documents.find(d => d.id === id);
+    if (!demo) {
+      const link = document.createElement('a');
+      link.href = storedDocumentUrl(id).href;
+      link.click();
+      return;
+    }
     download(new Blob([documentBytes(doc.data)], { type: 'application/octet-stream' }), doc.name);
+  },
+  'document-pdf': id => {
+    const doc = state.documents.find(item => item.id === id);
+    const url = demo ? samplePdfLinks.get(id) : storedDocumentUrl(id);
+    if (!url) return;
+    if (!demo) url.searchParams.set('preview', '');
+    modal(doc.name, pdfPreview(url) + '<div class="actions">' + documentDownloadLink(doc) + '</div>', () => {}, 'Schließen');
   },
   'del-doc': id => remove('documents', id, state.documents.find(d => d.id === id).name),
   'new-design': () => openDraft({ id: uid(), title: 'Neuer Entwurf', format: galleryFormat === 'photos' ? 'a5' : galleryFormat, background: '#fbf7ed', elements: [] }),
