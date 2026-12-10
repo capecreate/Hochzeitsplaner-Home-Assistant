@@ -86,7 +86,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
       const sameOrigin = () => ingress ? Boolean(/^https?:\/\//.test(req.headers.origin ?? '') &&
         req.headers['x-wedding-request'] === '1' && [undefined, 'same-origin'].includes(req.headers['sec-fetch-site'])) :
         req.headers.origin === 'http://' + host;
-      const pdfLink = /^\/api\/pdf\/([a-f0-9]{48})$/.exec(path);
+      const pdfLink = /^\/api\/pdf\/([a-f0-9]{48})(?:\/[^/]+\.pdf)?$/i.exec(path);
       if (pdfLink && ['GET', 'HEAD'].includes(req.method)) {
         expirePdfs();
         const file = pdfFiles.get(pdfLink[1]);
@@ -100,7 +100,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
         };
         return res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : file.data);
       }
-      const documentLink = /^\/api\/documents\/([a-z0-9-]{1,64})$/i.exec(path);
+      const documentLink = /^\/api\/documents\/([a-z0-9-]{1,64})(?:\/[^/]+)?$/i.exec(path);
       if (documentLink && ['GET', 'HEAD'].includes(req.method)) {
         const document = state.documents.find(item => item.id === documentLink[1]);
         if (!document) return res.writeHead(404).end();

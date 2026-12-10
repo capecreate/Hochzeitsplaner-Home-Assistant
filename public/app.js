@@ -368,11 +368,21 @@ function taskSuggestions(only) {
 const samplePdfLinks = new Map();
 const pdfDocumentEntry = entry => entry.data.startsWith('JVBERi0');
 const storedDocumentUrl = id => new URL('./api/documents/' + id, import.meta.url);
+const downloadName = doc => doc.name.replace(/[\\/\x00-\x1f]/g, '-').toWellFormed();
+
+function documentFileUrl(doc) {
+  const url = demo ? samplePdfLinks.get(doc.id) : storedDocumentUrl(doc.id);
+  if (!url) return;
+  const filename = encodeURIComponent(downloadName(doc));
+  const named = new URL(url.href + '/' + filename);
+  if (demo) named.searchParams.set('download', '');
+  return named;
+}
 
 function documentDownloadLink(doc) {
-  const url = demo ? samplePdfLinks.get(doc.id) : storedDocumentUrl(doc.id);
+  const url = documentFileUrl(doc);
   if (!url) return button('Herunterladen', 'download:' + doc.id);
-  return '<a class="button" href="' + html(url.href + (demo ? '?download' : '')) + '">Herunterladen</a>';
+  return '<a class="button" href="' + html(url.href) + '" download="' + html(downloadName(doc)) + '">Herunterladen</a>';
 }
 
 function documents() {
@@ -838,10 +848,14 @@ const actions = {
   }),
   download: id => {
     const doc = state.documents.find(d => d.id === id);
-    if (!demo) {
+    const url = documentFileUrl(doc);
+    if (url) {
       const link = document.createElement('a');
-      link.href = storedDocumentUrl(id).href;
+      link.href = url.href;
+      link.download = downloadName(doc);
+      document.body.append(link);
       link.click();
+      link.remove();
       return;
     }
     download(new Blob([documentBytes(doc.data)], { type: 'application/octet-stream' }), doc.name);
