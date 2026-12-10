@@ -49,7 +49,7 @@ export function createEventPrep({ getState, html, button, input, intro, modal, s
       '</p><h2>' + html(title) + '</h2><p>' + html(profile.date ? todayFormat(profile.date) : profile.year) +
       ' · ' + html(profile.venue) + '</p></header>' + content + '</article>';
     modal(title + ' · Druckvorschau', '<div class="seat-preview">' + markup + '</div>',
-      () => print(markup, '210mm 297mm', '16mm'), 'Drucken / PDF');
+      () => print(markup, '210mm 297mm', '16mm', title === 'Kontaktblatt' ? 'kontaktblatt' : 'aufbauliste'), 'PDF speichern');
   }
 
   function contactRows(entries, editing) {

@@ -216,10 +216,7 @@ tbody th .actions { margin-top: .5rem; }
 .seat-poster-areas { display: flex; flex-wrap: wrap; gap: .45em; justify-content: center; }
 .seat-poster-areas li { border: 1px solid var(--seat-accent); border-radius: 2em; padding: .15em .65em; overflow-wrap: anywhere; }
 .seat-index li { padding: .3em 0; border-top: 1px solid #d6d3c7; break-inside: avoid; overflow-wrap: anywhere; }
-.seat-index span, .seat-cards span { display: block; opacity: .85; }
-.seat-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4em; }
-.seat-cards article { display: grid; align-content: center; text-align: center; min-height: 4.5em; padding: .5em; border: 1px solid var(--seat-accent); break-inside: avoid; overflow-wrap: anywhere; }
-.seat-cards strong { color: var(--seat-accent); font: 400 1.3em var(--serif); }
+.seat-index span { display: block; opacity: .85; }
 .card-board { aspect-ratio: 85 / 55; }
 .section-board { aspect-ratio: 297 / 210; }
 .poster-board { aspect-ratio: 4 / 1; }
@@ -304,7 +301,7 @@ form:has(.series-gray:checked) .stationery-grid .board { filter: grayscale(1); }
   .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media print {
-  body { margin: 0; }
+  body { margin: 0; background: #fff; }
   body > :not(#print-area) { display: none !important; }
   #print-area { display: block; }
   #print-area .schedule-item { grid-template-columns: 4.5rem minmax(0, 1fr); }
@@ -313,8 +310,7 @@ form:has(.series-gray:checked) .stationery-grid .board { filter: grayscale(1); }
   #print-area .single-design .board { max-height: calc(var(--print-height) - .25mm); }
   #print-area .seat-poster { font-size: 19pt; print-color-adjust: exact; }
   #print-area .seat-poster .poster-board { width: 100%; }
-  #print-area .seat-index { columns: 3; column-gap: 12mm; font-size: 15pt; line-height: 1.25; }
-  #print-area .seat-cards article { min-height: 45mm; padding: 5mm; }
+  #print-area .seat-index { columns: 3; column-gap: 12mm; font-size: 23pt; line-height: 1.25; }
   #print-area .personal-card-sheet { grid-template-columns: repeat(2, 85mm); gap: 5mm; justify-content: center; }
   #print-area .personal-card-sheet:not(:last-child) { break-after: page; }
   #print-area .personal-card-sheet .card-board { width: 85mm; height: 55mm; break-inside: avoid; outline: .15mm solid #bbb; }

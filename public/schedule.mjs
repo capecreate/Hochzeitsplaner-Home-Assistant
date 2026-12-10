@@ -50,7 +50,7 @@ export function createSchedule({ getState, html, button, input, intro, modal, sa
       '</p><h2>Tagesablauf</h2><p>' + html(profile.date ? todayFormat(profile.date) : profile.year) +
       ' · ' + html(profile.venue) + '</p></header>' + timeline(rows(), false) + '</article>';
     modal('Tagesablauf · Druckvorschau', '<div class="seat-preview">' + content + '</div>',
-      () => print(content, '210mm 297mm', '16mm'), 'Drucken / PDF');
+      () => print(content, '210mm 297mm', '16mm', 'tagesablauf'), 'PDF speichern');
   }
 
   return {

@@ -150,7 +150,7 @@ function modal(title, fields, submit, label = 'Speichern') {
       const afterClose = await submit(new FormData(form));
       dialog.close();
       render();
-      if (typeof afterClose === 'function') afterClose();
+      if (typeof afterClose === 'function') await afterClose();
     }
     catch (error) { form.querySelector('[role=alert]').textContent = error.message; }
     finally { submitButton.disabled = false; }
@@ -442,7 +442,7 @@ function board(model, interactive, fields = exampleFields(model.format)) {
     model.format === 'save-date-mobile' ? ' mobile-card-board' : '';
   const font = model.font ?? state.weddingStyle.font;
   return '<div class="board' + layout + ' font-' + font + '" style="background:' + model.background + '">' +
-    stationeryArtwork(model.artwork) + model.elements.map(e => {
+    stationeryArtwork(model.artwork, model.format) + model.elements.map(e => {
     const tag = interactive ? 'button' : 'div';
     const text = e.kind === 'text' ? cardText(e.content, fields) : e.content;
     const attrs = interactive ? ' type="button" data-action="element:' + e.id + '" aria-pressed="' +
@@ -480,15 +480,25 @@ function templateFor(style, format) {
   return makeIllustratedTemplate(style, format, uid, orderEvents(state.schedule));
 }
 
-function stationeryArtwork(style) {
+const artworkCrops = {
+  'save-date': [1.06, .02, 0],
+  'save-date-mobile': [1.08, .02, .04],
+  menu: [1.08, 0, .08],
+  card: [1.13, .02, .11],
+  timeline: [1.08, .05, .01],
+  section: [1.12, .09, .09],
+  poster: [1.16, .04, .11],
+};
+function stationeryArtwork(style, format) {
   const sheet = stationeryArtSheets.findIndex(keys => keys.includes(style));
   if (sheet < 0) return '';
   const cell = stationeryArtSheets[sheet].indexOf(style);
   const columns = sheet === 3 ? 2 : 3;
   const rows = sheet === 3 ? 1 : 2;
+  const [zoom, x, y] = artworkCrops[format] ?? [1, 0, 0];
   return '<img class="stationery-artwork" alt="" draggable="false" src="./papeterie-druckmotive-' + (sheet + 1) +
-    '.jpg" style="width:' + 100 * columns + '%;height:' + 100 * rows + '%;left:' + (-100 * (cell % columns)) +
-    '%;top:' + (-100 * Math.floor(cell / columns)) + '%">';
+    '.jpg" style="width:' + 100 * columns * zoom + '%;height:' + 100 * rows * zoom +
+    '%;left:' + (-100 * ((cell % columns) * zoom + x)) + '%;top:' + (-100 * (Math.floor(cell / columns) * zoom + y)) + '%">';
 }
 
 function stationeryPhoto(style) {
@@ -554,7 +564,7 @@ function designs() {
     '>Das Emblem überlappt den Rahmen eines Texts oder Bilds. Prüfe den Entwurf oder wechsle die Ecke.</p>' +
     '</div></details>' +
     (draft.format === 'poster' ? '<p class="muted">Hier gestaltest du den Kopfbereich. Der Namensindex wird beim Drucken aus der Sitzplanung darunter ergänzt.</p>' : '') +
-    (draft.format === 'save-date-mobile' ? '<p class="muted">Speichere die Hochformatkarte über Drucken / PDF und teile die PDF-Datei am Handy.</p>' : '') +
+    (draft.format === 'save-date-mobile' ? '<p class="muted">Speichere die Hochformatkarte über PDF speichern und teile die PDF-Datei am Handy.</p>' : '') +
     (Object.hasOwn(saveDateFormats, draft.format) && !state.profile.date ?
       '<p class="muted">Das genaue Datum fehlt im Hochzeitsprofil. Bis dahin steht nur das Jahr auf der Karte.</p>' : '') +
     (e ? '<h3>Ausgewähltes Element</h3>' + (e.kind === 'text' ?
@@ -637,16 +647,27 @@ function render() {
       html(key === 'planning' ? 'Zur Planung' : pages[key]) + '</a>').join('') + '</nav>' : '') + content;
 }
 
-function printSheet(content, size, margin = '0') {
-  const printArea = document.querySelector('#print-area');
-  const sheet = document.createElement('style');
-  sheet.textContent = '@page { size: ' + size + '; margin: ' + margin + '; }';
-  document.head.append(sheet);
-  printArea.innerHTML = content.includes('class="wedding-emblem ') ? content :
+async function printSheet(content, size, margin = '0', filename = 'hochzeitsplaner') {
+  const withEmblem = content.includes('class="wedding-emblem ') ? content :
     '<div class="print-emblem">' + emblemMarkup(state.weddingStyle.emblem, state.profile.names) + '</div>' + content;
-  if (demo) printArea.insertAdjacentHTML('afterbegin', '<p class="sample-print">Muster · fiktive Daten</p>');
-  try { window.print(); }
-  finally { printArea.replaceChildren(); sheet.remove(); }
+  const markup = (demo ? '<p class="sample-print">Muster · fiktive Daten</p>' : '') + withEmblem;
+  const response = await api('pdf', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wedding-Request': '1' },
+    body: JSON.stringify({ content: markup, size, margin }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || 'Das PDF konnte nicht erstellt werden.');
+  }
+  if (response.headers.get('Content-Type') !== 'application/pdf') throw new Error('Der Server hat keine PDF-Datei geliefert.');
+  const url = URL.createObjectURL(await response.blob());
+  return () => {
+    modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + url + '" download="' +
+      html((demo ? 'muster-' : '') + filename + '.pdf') + '">PDF herunterladen</a>' +
+      '<a class="button" href="' + url + '" target="_blank" rel="noopener">PDF öffnen</a></div>' +
+      '<p class="muted">Am iPhone kannst du die geöffnete Datei über Teilen in Dateien sichern.</p>', () => {}, 'Schließen');
+    dialog.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 1500), { once: true });
+  };
 }
 
 const actions = {
@@ -801,12 +822,12 @@ const actions = {
     modal('Set vorbereiten', '<p>' + html(profile.names) + ' · ' + html(profile.date ? todayFormat(profile.date) : profile.year) +
       '</p><p class="muted">Die Karten verwenden die Namen, das Datum und das Emblem aus dem Hochzeitsprofil.</p>' +
       button('Hochzeitsprofil bearbeiten', 'series-profile') +
-      '<p>Save-the-Date, Einladung, Menükarte, Tischkarte und Ablaufkarte werden als neue Entwürfe gespeichert.</p>',
+      '<p>Save-the-Date, Einladung, Menükarte, Tischkarte, Ablaufkarte, Sektionsschild und Platzübersicht werden als Entwürfe gespeichert.</p>',
     async () => {
       const cards = stationeryFormats.map(format => templateFor(style, format));
-      await save(next => { next.designs.push(...cards); }, 'Fünf Karten als eigene Entwürfe gespeichert.');
+      await save(next => { next.designs.push(...cards); }, 'Sieben Vorlagen als eigene Entwürfe gespeichert.');
       return () => openDraft(structuredClone(cards[0]));
-    }, 'Fünf Karten anlegen');
+    }, 'Sieben Entwürfe anlegen');
   },
   'series-profile': () => { dialog.close(); actions.profile(() => actions['prepare-series']()); },
   'use-series-card': key => {
@@ -918,9 +939,9 @@ const actions = {
         try { await artwork.decode(); }
         catch { throw new Error('Das Druckmotiv konnte nicht geladen werden. Öffne die Ausgabe erneut.'); }
       }
-      return () => printSheet('<div class="single-design" style="--print-height:' + pageSize.split(' ')[1] + '">' +
-        board(model, false) + '</div>', pageSize);
-    }, 'Drucken / PDF');
+      return printSheet('<div class="single-design" style="--print-height:' + pageSize.split(' ')[1] + '">' +
+        board(model, false) + '</div>', pageSize, '0', model.format);
+    }, 'PDF speichern');
     const target = dialog.querySelector('[name="output-target"]');
     const preview = dialog.querySelector('.output-preview');
     function checkOutput() {

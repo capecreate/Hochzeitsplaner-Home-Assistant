@@ -1,9 +1,10 @@
 import { localId } from './local-id.mjs';
 import { assignGuest, newPlan, printGuests, roomHasOverlap, seatingRows } from './seating-model.mjs';
 import { cardSheets } from './cards.mjs';
-import { profileFields } from './design-templates.mjs';
+import { makeIllustratedTemplate, makeTemplate, profileFields, stationerySeries } from './design-templates.mjs';
 
 const groupLabels = { day: 'Tagesgäste', evening: 'Abendgäste' };
+const styleChoices = Object.entries(stationerySeries).map(([key, name]) => ['set/' + key, name]);
 
 export function createSeating({ getState, html, button, input, select, intro, modal, save, update, render, print, board }) {
   let planId;
@@ -20,6 +21,12 @@ export function createSeating({ getState, html, button, input, select, intro, mo
   const title = plan => plan.print.title || (group === 'day' ? 'Findet euren Platz' : 'Findet eure Sektion');
   const destination = row => row.area ? html(row.area.name) + (row.assignment.seat ? ' · Platz ' + row.assignment.seat : '') : 'Offen';
   const label = () => group === 'day' ? 'Tisch' : 'Sektion';
+  const defaultTemplate = plan => plan.print.artwork ? 'set/' + plan.print.artwork : '';
+  const printableTemplate = (key, format, saved) => key.startsWith('set/') && Object.hasOwn(stationerySeries, key.slice(4)) ?
+    makeIllustratedTemplate(key.slice(4), format, localId) : saved.find(design => design.id === key);
+  const templateOptions = saved => Object.fromEntries([
+    ['', 'Standard'], ...styleChoices, ...saved.map(design => [design.id, design.title + ' (eigener Entwurf)']),
+  ]);
   const declinedWarning = (people, printing = false) => {
     const count = people.filter(row => row.area && row.guest.rsvp === 'no').length;
     return count ? '<p class="room-warning">' + count +
@@ -122,13 +129,6 @@ export function createSeating({ getState, html, button, input, select, intro, mo
       }));
   }
 
-  function standardCards(plan, assigned) {
-    const contents = group === 'day' ? assigned.map(row => [row.guest.name, destination(row)]) :
-      areas(plan).map(area => [area.name, '']);
-    return '<div class="seat-cards" style="--seat-accent:' + plan.print.accent + '">' + contents.map(([name, line]) =>
-      '<article><strong>' + html(name) + '</strong><span>' + line + '</span></article>').join('') + '</div>';
-  }
-
   function printMode(people, draft) {
     const pending = people.filter(row => !row.guest.rsvp || row.guest.rsvp === 'pending').length;
     const declined = people.filter(row => row.guest.rsvp === 'no').length;
@@ -137,13 +137,14 @@ export function createSeating({ getState, html, button, input, select, intro, mo
       '<p class="muted">' + pending + ' Rückmeldungen offen · ' + declined + ' abgesagt · ' + missing + ' zugesagt ohne Zuweisung.</p>';
   }
 
-  function posterPreview(templateId = '', draft = false) {
+  function posterPreview(templateId, draft = false) {
     const plan = active();
+    templateId ??= defaultTemplate(plan);
     const people = rows(plan);
     const assigned = printGuests(people, draft);
     const profile = getState().profile;
     const templates = getState().designs.filter(design => design.format === 'poster');
-    const template = templates.find(design => design.id === templateId);
+    const template = printableTemplate(templateId, 'poster', templates);
     const accent = template?.elements.findLast(element => element.kind === 'text')?.color ?? plan.print.accent;
     const header = template ? board(template, false, {
       ...profileFields(profile), Ueberschrift: title(plan),
@@ -154,42 +155,42 @@ export function createSeating({ getState, html, button, input, select, intro, mo
       '<ul class="seat-poster-areas" aria-label="Bereiche">' + overview + '</ul><ul class="seat-index">' +
       assigned.map(row => '<li><strong>' + html(row.guest.name) + '</strong><span>' + destination(row) + '</span></li>').join('') + '</ul></div>';
     modal('Platzübersicht · A1',
-      select('Platzübersichtsvorlage', 'poster-template', Object.fromEntries([
-        ['', 'Standard'], ...templates.map(design => [design.id, design.title]),
-      ]), templateId) + printMode(people, draft) + (draft ? declinedWarning(people, true) : '') +
+      select('Papeterie-Stil oder eigener Entwurf', 'poster-template', templateOptions(templates), templateId) +
+      printMode(people, draft) + (draft ? declinedWarning(people, true) : '') +
       '<div class="seat-preview">' + (assigned.length ? content : '<p>Für diesen Druckstand gibt es keine Gäste.</p>') + '</div>',
       () => {
         if (!assigned.length) throw new Error('Für diesen Druckstand gibt es keine zugewiesenen Gäste.');
-        return print(content, '594mm 841mm', '24mm');
-      }, 'Drucken / PDF');
+        return print(content, '594mm 841mm', '24mm', 'platzuebersicht');
+      }, 'PDF speichern');
   }
 
-  function personalPrint(templateId = '', draft = false) {
+  function personalPrint(templateId, draft = false) {
     const plan = active();
+    templateId ??= defaultTemplate(plan);
     const people = rows(plan);
     const day = group === 'day';
     const assigned = printGuests(people, draft);
     const sheets = day ? cardSheets(assigned) : areas(plan).map(area => [{ Sektion: area.name }]);
     if (!day && !sheets.length) throw new Error('Lege zuerst eine Abendsektion an.');
-    const templates = getState().designs.filter(design => design.format === (day ? 'card' : 'section'));
-    const template = templates.find(design => design.id === templateId);
+    const format = day ? 'card' : 'section';
+    const templates = getState().designs.filter(design => design.format === format);
+    const template = printableTemplate(templateId, format, templates) ?? makeTemplate('klassisch', format, localId);
+    if (!templateId) for (const element of template.elements) element.color = plan.print.accent;
     const count = sheets.reduce((sum, sheet) => sum + sheet.length, 0);
     const describe = day ? count + ' Tischkarten. ' :
       count + (count === 1 ? ' Sektionsschild. ' : ' Sektionsschilder. ');
     const markup = batch => batch.map(sheet => '<div class="' + (day ? 'personal-card-sheet' : 'personal-section-sheet') + '">' +
       sheet.map(fields => board(template, false, fields)).join('') + '</div>').join('');
     modal(day ? 'Tischkarten' : 'Sektionsschilder',
-      select(day ? 'Tischkartenvorlage' : 'Schildvorlage', 'print-template', Object.fromEntries([
-        ['', 'Standard'], ...templates.map(design => [design.id, design.title]),
-      ]), templateId) + (day ? printMode(people, draft) : '') +
-      '<p class="muted">' + describe + (template ? sheets.length + (sheets.length === 1 ? ' A4-Seite. Vorschau.' : ' A4-Seiten. Vorschau der ersten Seite.') : 'Standardlayout.') +
+      select('Papeterie-Stil oder eigener Entwurf', 'print-template', templateOptions(templates), templateId) +
+      (day ? printMode(people, draft) : '') +
+      '<p class="muted">' + describe + sheets.length + (sheets.length === 1 ? ' A4-Seite. Vorschau.' : ' A4-Seiten. Vorschau der ersten Seite.') +
       '</p>' + (day && draft ? declinedWarning(people, true) : '') + '<div class="seat-preview">' +
-      (sheets.length ? (template ? markup(sheets.slice(0, 1)) : standardCards(plan, assigned)) : '<p>Für diesen Druckstand gibt es keine Gäste.</p>') + '</div>',
+      (sheets.length ? markup(sheets.slice(0, 1)) : '<p>Für diesen Druckstand gibt es keine Gäste.</p>') + '</div>',
       () => {
         if (!sheets.length) throw new Error('Für diesen Druckstand gibt es keine zugewiesenen Gäste.');
-        return print(template ? markup(sheets) : standardCards(plan, assigned),
-          template && !day ? '297mm 210mm' : '210mm 297mm', '12mm');
-      }, 'Drucken / PDF');
+        return print(markup(sheets), day ? '210mm 297mm' : '297mm 210mm', '12mm', day ? 'tischkarten' : 'sektionsschilder');
+      }, 'PDF speichern');
   }
 
   function view() {
@@ -209,7 +210,7 @@ export function createSeating({ getState, html, button, input, select, intro, mo
       button('Neue Variante', 'seat-new') + button('Kopieren', 'seat-copy') +
       button('Umbenennen', 'seat-rename') + button('Variante löschen', 'seat-delete') +
       '</div></div><div class="bar" role="group" aria-label="Gästegruppe"><div class="actions">' + tabs +
-      '</div><div class="actions">' + button('Druck gestalten', 'seat-style') +
+    '</div><div class="actions">' + button(plan.print.artwork ? 'Papeterie-Stil: ' + stationerySeries[plan.print.artwork] : 'Papeterie-Stil wählen', 'seat-style') +
       button('Platzübersicht', 'seat-poster') + button(group === 'day' ? 'Tischkarten' : 'Sektionsschilder', 'seat-cards') +
       '</div></div>' + (selectedAreas.length ? '<section class="card stack room-panel"><div class="bar"><h2>Raumplan</h2>' +
       (selectedAreas.some(area => area.position) ? button('Raumplan drucken', 'room-print') : '') +
@@ -254,13 +255,19 @@ export function createSeating({ getState, html, button, input, select, intro, mo
     'room-position': roomPosition,
     'room-print': () => {
       const plan = active();
-      const content = '<h2>Raumplan · ' + html(plan.name) + '</h2><p>Schematisch · ' + groupLabels[group] + '</p>' + roomMap(plan, false);
-      modal('Raumplan · Druckvorschau', content, () => print(content, '297mm 210mm', '14mm'), 'Drucken / PDF');
+      const heading = 'Raumplan · ' + plan.name;
+      const template = printableTemplate(defaultTemplate(plan), 'poster', []);
+      const header = template ? board(template, false, {
+        ...profileFields(getState().profile), Ueberschrift: heading,
+      }) : '<h2>' + html(heading) + '</h2>';
+      const content = header + '<p>Schematisch · ' + groupLabels[group] + '</p>' + roomMap(plan, false);
+      modal('Raumplan · PDF-Vorschau', content, () => print(content, '297mm 210mm', '14mm', 'raumplan'), 'PDF speichern');
     },
-    'seat-style': () => modal('Druck gestalten',
+    'seat-style': () => modal('Papeterie-Stil für diesen Sitzplan',
+      select('Papeterie-Stil', 'artwork', Object.fromEntries([['', 'Standard'], ...Object.entries(stationerySeries)]), active().print.artwork ?? '') +
       input('Überschrift der Platzübersicht (optional)', 'title', active().print.title, 'text', 'maxlength="160"') +
-      input('Akzentfarbe für Übersicht und Karten', 'accent', active().print.accent, 'color'),
-      form => mutate(plan => { plan.print = { title: form.get('title').trim(), accent: form.get('accent') }; })),
+      input('Akzentfarbe für Standardübersicht und Standardkarten', 'accent', active().print.accent, 'color'),
+      form => mutate(plan => { plan.print = { title: form.get('title').trim(), accent: form.get('accent'), artwork: form.get('artwork') }; })),
     'seat-poster': () => posterPreview(),
     'seat-cards': () => personalPrint(),
   };

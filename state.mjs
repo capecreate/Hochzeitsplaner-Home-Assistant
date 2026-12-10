@@ -92,6 +92,7 @@ export function validate(state) {
   const seating = Object.hasOwn(state, 'seating') ? state.seating : [];
   if (!unique(seating, plan => field(plan.name, 120) &&
       plan.print && string(plan.print.title, 160) && color(plan.print.accent) &&
+      (plan.print.artwork === undefined || plan.print.artwork === '' || Object.hasOwn(stationerySeries, plan.print.artwork)) &&
       unique(plan.areas, area => field(area.name, 120) &&
         (area.position === undefined || (area.position && [area.position.x, area.position.y].every(n => Number.isInteger(n) && n >= 0 && n <= 100))) &&
         ['day', 'evening'].includes(area.group) &&

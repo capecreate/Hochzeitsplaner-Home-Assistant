@@ -92,7 +92,7 @@ export const templateFormats = {
 
 export const stationerySeries = Object.fromEntries(Object.entries(templateStyles).map(([key, { name }]) =>
   [key, key === 'foto' ? 'Fotostrecke' : key === 'festlich' ? 'Festliche Papeterie' : name]));
-export const stationeryFormats = ['save-date', 'a5', 'menu', 'card', 'timeline'];
+export const stationeryFormats = ['save-date', 'a5', 'menu', 'card', 'timeline', 'section', 'poster'];
 export const stationeryArtSheets = [
   ['olive', 'eukalyptus', 'datumsband', 'naturpapier', 'leinentinte', 'schwarzcreme'],
   ['klassisch', 'foto', 'festlich', 'leinen', 'wildblumen', 'pergament'],
@@ -239,6 +239,11 @@ export function makeIllustratedTemplate(style, format, id, schedule = []) {
       if (Object.hasOwn(saveDateFormats, format)) Object.assign(design.elements[0], { x: 15, y: 13, w: 70 });
       Object.assign(design.elements.at(-2), { x: 14, y: 24, w: 72, h: 18 });
       Object.assign(design.elements.at(-1), { x: 14, y: 45, w: 72, h: format === 'menu' ? 28 : 23 });
+    }
+    if (format === 'poster') {
+      Object.assign(design.elements.at(-2), { x: 14, y: 19, w: 69, h: 35 });
+      Object.assign(design.elements.at(-1), { x: 14, y: 57, w: 69, h: 24 });
+      for (const element of design.elements) delete element.align;
     }
   }
   for (const element of design.elements) {

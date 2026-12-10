@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { initialState, validate } from './state.mjs';
 import { sampleState } from './sample.mjs';
 import { makeGuestService, newGuestLink } from './guest-service.mjs';
+import { pdfDocument, renderPdf } from './pdf-export.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -62,6 +63,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
     queue = save.catch(() => {});
     return save;
   }
+  let exportingPdf = false;
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
@@ -79,6 +81,35 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
       const sameOrigin = () => ingress ? Boolean(/^https?:\/\//.test(req.headers.origin ?? '') &&
         req.headers['x-wedding-request'] === '1' && [undefined, 'same-origin'].includes(req.headers['sec-fetch-site'])) :
         req.headers.origin === 'http://' + host;
+      if (path === '/api/pdf' && req.method === 'POST') {
+        if (!sameOrigin() || req.headers['content-type'] !== 'application/json') return res.writeHead(403).end();
+        const error = (code, message) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
+          .end(JSON.stringify({ error: message }));
+        if (exportingPdf) return error(429, 'Ein PDF wird bereits erstellt. Versuche es gleich erneut.');
+        exportingPdf = true;
+        try {
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of req) {
+            size += chunk.length;
+            if (size > limit) return error(413, 'Die PDF-Vorlage ist zu groß.');
+            chunks.push(chunk);
+          }
+          let input;
+          try { input = JSON.parse(Buffer.concat(chunks).toString()); }
+          catch { return error(400, 'Ungültige PDF-Ausgabe.'); }
+          if (!input || typeof input !== 'object') return error(400, 'Ungültige PDF-Ausgabe.');
+          const pdf = await renderPdf(await pdfDocument(input));
+          return res.writeHead(200, {
+            'Content-Type': 'application/pdf', 'Content-Length': pdf.length,
+            'Content-Disposition': 'attachment; filename="hochzeitsplaner.pdf"',
+          }).end(pdf);
+        } catch (reason) {
+          if (reason.status === 400) return error(400, reason.message);
+          console.error('PDF-Export · ' + (reason.code ?? reason.message));
+          return error(503, 'Das PDF konnte nicht erstellt werden. Versuche es erneut oder prüfe das App-Protokoll.');
+        } finally { exportingPdf = false; }
+      }
       if (req.method === 'POST' && req.url === '/api/guest-link') {
         if (!sameOrigin()) return res.writeHead(403).end();
         return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(newGuestLink()));
