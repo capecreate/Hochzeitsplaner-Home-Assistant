@@ -669,9 +669,21 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
   if (typeof id !== 'string' || !/^[a-f0-9]{48}$/.test(id)) throw new Error('Der PDF-Link konnte nicht erstellt werden.');
   const url = new URL('./api/pdf/' + id, import.meta.url);
   return () => {
-    modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + html(url.href + '?download') + '">PDF herunterladen</a>' +
-      '<a class="button" href="' + html(url.href) + '" target="_blank" rel="noopener noreferrer">PDF öffnen</a></div>' +
-      '<p class="muted">Am iPhone kannst du die geöffnete Datei über Teilen in Dateien sichern. Der Link gilt fünf Minuten.</p>', () => {}, 'Schließen');
+    const downloadFrame = 'wedding-pdf-download-' + id;
+    modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + html(url.href + '?download') +
+      '" target="' + downloadFrame + '">PDF herunterladen</a>' +
+      '<button type="button" class="pdf-preview-toggle" aria-controls="pdf-preview" aria-expanded="false">PDF hier öffnen</button></div>' +
+      '<iframe name="' + downloadFrame + '" title="PDF-Download" hidden></iframe>' +
+      '<iframe id="pdf-preview" class="pdf-preview" title="PDF-Vorschau" hidden></iframe>' +
+      '<p class="muted">Der Link gilt fünf Minuten. Schließe diese Ansicht, um zur Planung zurückzukehren.</p>', () => {}, 'Schließen');
+    const preview = dialog.querySelector('#pdf-preview');
+    const toggle = dialog.querySelector('.pdf-preview-toggle');
+    toggle.addEventListener('click', () => {
+      preview.hidden = !preview.hidden;
+      if (!preview.hidden && !preview.hasAttribute('src')) preview.src = url.href;
+      toggle.setAttribute('aria-expanded', String(!preview.hidden));
+      toggle.textContent = preview.hidden ? 'PDF hier öffnen' : 'PDF-Vorschau ausblenden';
+    });
   };
 }
 

@@ -120,6 +120,7 @@ input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--accent
 dialog { padding: 1.4rem; border: 1px solid var(--line); border-radius: .9rem; width: min(32rem, calc(100vw - 2rem)); max-height: 90vh; color: var(--ink); }
 dialog::backdrop { background: #252c2266; }
 dialog .actions { margin-top: .45rem; }
+.pdf-preview { width: 100%; height: min(56vh, 36rem); border: 1px solid var(--line); border-radius: .5rem; }
 fieldset { margin: 0; min-inline-size: 0; border: 1px solid var(--line); border-radius: .6rem; overflow-wrap: anywhere; }
 #status:empty { display: none; }
 #status { position: fixed; z-index: 3; bottom: max(1rem, env(safe-area-inset-bottom)); right: 1rem; margin-left: 1rem; background: #2f4732; color: white; padding: .65rem 1rem; border-radius: .55rem; box-shadow: 0 3px 15px #0002; pointer-events: none; }

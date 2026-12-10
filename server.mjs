@@ -96,6 +96,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
           'Content-Type': 'application/pdf', 'Content-Length': file.data.length,
           'Content-Disposition': mode + '; filename="' + file.filename + '"',
           'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+          'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'",
         };
         return res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : file.data);
       }
