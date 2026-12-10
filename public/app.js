@@ -669,11 +669,10 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
   if (typeof id !== 'string' || !/^[a-f0-9]{48}$/.test(id)) throw new Error('Der PDF-Link konnte nicht erstellt werden.');
   const url = new URL('./api/pdf/' + id, import.meta.url);
   return () => {
-    const downloadFrame = 'wedding-pdf-download-' + id;
     modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + html(url.href + '?download') +
-      '" target="' + downloadFrame + '">PDF herunterladen</a>' +
-      '<button type="button" class="pdf-preview-toggle" aria-controls="pdf-preview" aria-expanded="false">PDF hier öffnen</button></div>' +
-      '<iframe name="' + downloadFrame + '" title="PDF-Download" hidden></iframe>' +
+      '">PDF herunterladen</a>' +
+      '<button type="button" class="pdf-preview-toggle" aria-controls="pdf-preview" aria-expanded="false">PDF hier öffnen</button>' +
+      '<button type="button" class="pdf-share" hidden>PDF teilen oder sichern</button></div>' +
       '<iframe id="pdf-preview" class="pdf-preview" title="PDF-Vorschau" hidden></iframe>' +
       '<p class="muted">Der Link gilt fünf Minuten. Schließe diese Ansicht, um zur Planung zurückzukehren.</p>', () => {}, 'Schließen');
     const preview = dialog.querySelector('#pdf-preview');
@@ -684,6 +683,24 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
       toggle.setAttribute('aria-expanded', String(!preview.hidden));
       toggle.textContent = preview.hidden ? 'PDF hier öffnen' : 'PDF-Vorschau ausblenden';
     });
+    const share = dialog.querySelector('.pdf-share');
+    const status = dialog.querySelector('[role=alert]');
+    if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [new File([''], 'probe.pdf', { type: 'application/pdf' })] })) {
+      void fetch(url, { signal: AbortSignal.timeout(10000) }).then(async response => {
+        if (!response.ok || response.headers.get('Content-Type') !== 'application/pdf' || !share.isConnected) return;
+        const file = new File([await response.blob()], (demo ? 'muster-' : '') + filename + '.pdf', { type: 'application/pdf' });
+        const payload = { files: [file] };
+        if (!navigator.canShare(payload)) return;
+        share.onclick = async () => {
+          try { await navigator.share(payload); }
+          catch (error) {
+            if (error.name !== 'AbortError') status.textContent = 'Teilen konnte nicht geöffnet werden. Wähle PDF herunterladen.';
+          }
+        };
+        share.hidden = false;
+      }).catch(() => {});
+    }
   };
 }
 
