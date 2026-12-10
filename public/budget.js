@@ -4,11 +4,9 @@ import { eurosToCents, invoiceBalance, offerDocuments, packageItemGross, package
 const euro = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
 const money = cents => cents === null ? 'Unbekannt' : euro.format(cents / 100);
 const editAmount = cents => cents === null ? '' : (cents / 100).toFixed(2).replace('.', ',');
-const offerColumns = ['Anbieter', 'Gesamtpreis brutto', 'Preisbasis', 'Leistung', 'Zusatzkosten / offen', 'Entscheidung'];
-const offerCell = (index, value) => '<td role="cell"><span class="offer-label" aria-hidden="true">' + offerColumns[index] +
-  '</span><div>' + value + '</div></td>';
+const itemTitle = item => item.title || [item.vendor, item.category].filter(Boolean).join(' · ');
 
-export function createBudget({ getState, html, button, input, select, intro, modal, save, update, render, todayFormat }) {
+export function createBudget({ getState, html, button, input, select, intro, modal, save, update, todayFormat }) {
   const budget = () => getState().budget;
   const change = fn => save(next => fn(next.budget));
   const tempId = () => localId();
@@ -20,32 +18,30 @@ export function createBudget({ getState, html, button, input, select, intro, mod
   const docButton = id => button(html(getState().documents.find(doc => doc.id === id).name), 'budget-document:' + id);
   const itemKinds = { included: 'Im Paket enthalten', extra: 'Zusatzkosten einrechnen', optional: 'Option · noch offen' };
   const costKinds = { fixed: 'Fix', variable: 'Variabel', estimated: 'Geschätzt' };
-  let category = '';
-
   function offerForm(id, sourceDocument = '') {
     const offer = budget().offers.find(o => o.id === id) ?? {
-      id: tempId(), vendor: '', category: sourceDocument ? 'Hochzeitspaket' : category || '', amount: null, basis: '', scope: '', extras: '', note: '', booked: false, document: '',
+      id: tempId(), vendor: '', category: '', amount: null, basis: '', scope: '', extras: '', note: '', booked: true, document: '',
     };
-    modal(id ? 'Angebot bearbeiten' : 'Angebot erfassen',
-      input('Anbieter', 'vendor', offer.vendor, 'text', 'required maxlength="120"') +
-      input('Kategorie', 'category', offer.category, 'text', 'required maxlength="100" list="offer-categories"') +
-      '<datalist id="offer-categories">' + categories().map(c => '<option value="' + html(c) + '"></option>').join('') + '</datalist>' +
-      amount('Erwarteter Gesamtpreis brutto (€; leer falls unbekannt)', offer.amount, true) +
+    modal(id ? 'Budgetposten bearbeiten' : 'Budgetposten erfassen',
+      input('Bezeichnung', 'title', id ? itemTitle(offer).slice(0, 160) : '', 'text', 'required maxlength="160"') +
+      amount('Betrag brutto (€; optional)', offer.amount, true) +
+      (sourceDocument ? '<p class="muted">Das Dokument wird automatisch verknüpft.</p>' : docOptions(offer.document)) +
+      '<details><summary>Weitere Angaben</summary><div class="stack">' +
+      input('Anbieter', 'vendor', offer.vendor, 'text', 'maxlength="120"') +
+      input('Kategorie', 'category', offer.category, 'text', 'maxlength="100"') +
       input('Preisbasis (z. B. 80 Personen)', 'basis', offer.basis, 'text', 'maxlength="160"') +
       input('Leistungsumfang', 'scope', offer.scope, 'text', 'maxlength="500"') +
       input('Zusatzkosten / offene Positionen', 'extras', offer.extras, 'text', 'maxlength="500"') +
-      input('Entscheidungsnotiz', 'note', offer.note, 'text', 'maxlength="500"') +
-      (sourceDocument ? '<p class="muted">Dieses Dokument wird mit dem Angebot verknüpft.</p>' : docOptions(offer.document)) +
+      input('Notiz', 'note', offer.note, 'text', 'maxlength="500"') +
       '<label class="check"><input type="checkbox" name="booked"' +
-      (offer.booked ? ' checked' : '') + '> Beauftragt</label>',
+      (offer.booked ? ' checked' : '') + '> Ins Budget einrechnen</label></div></details>',
       async form => {
-        const fields = Object.fromEntries(['vendor', 'category', 'basis', 'scope', 'extras', 'note']
+        const fields = Object.fromEntries(['title', 'vendor', 'category', 'basis', 'scope', 'extras', 'note']
           .map(key => [key, form.get(key).trim()]));
         await change(next => update(next.offers, { ...offer, ...fields,
           document: sourceDocument ? '' : form.get('document'),
           ...(sourceDocument ? { documents: [sourceDocument] } : {}),
           amount: eurosToCents(form.get('amount'), true), booked: form.has('booked') }));
-        category = fields.category;
         if (sourceDocument) return () => documentForm(sourceDocument);
       });
   }
@@ -56,14 +52,14 @@ export function createBudget({ getState, html, button, input, select, intro, mod
     const offers = budget().offers;
     const invoices = budget().invoices.filter(invoice => invoice.document === id);
     modal(document.name, '<div class="actions">' + button('Datei herunterladen', 'download:' + id) +
-      button('Neues Angebot oder Paket', 'budget-new-from-doc:' + id) + '</div>' +
-      (offers.length ? '<fieldset><legend>Mit Angeboten und Paketen verknüpfen</legend>' +
+      button('Budgetposten erfassen', 'budget-new-from-doc:' + id, 'primary') + '</div>' +
+      (offers.length ? '<fieldset><legend>Mit vorhandenen Budgetposten verknüpfen</legend>' +
         offers.map(offer => '<div class="row"><label class="check"><input type="checkbox" name="offer" value="' + html(offer.id) + '"' +
-          (offerDocuments(offer).includes(id) ? ' checked' : '') + '> ' + html(offer.vendor + ' · ' + offer.category) + '</label>' +
-          '<div class="actions">' + button('Angebot öffnen', 'budget-open-offer:' + offer.id) +
+          (offerDocuments(offer).includes(id) ? ' checked' : '') + '> ' + html(itemTitle(offer)) + '</label>' +
+          '<div class="actions">' + button('Budgetposten öffnen', 'budget-open-offer:' + offer.id) +
           (offerDocuments(offer).includes(id) ? button('Leistungen', 'budget-open-package:' + offer.id) : '') +
           '</div></div>').join('') + '</fieldset>' :
-        '<p class="muted">Lege hier das erste Angebot oder Paket zu diesem Dokument an.</p>') +
+        '<p class="muted">Du kannst einen Budgetposten zu diesem Dokument anlegen.</p>') +
       (invoices.length ? '<h3>Verknüpfte Rechnungen</h3><div class="actions">' +
         invoices.map(invoice => button(html(invoice.title), 'budget-open-invoice:' + invoice.id)).join('') + '</div>' : ''),
     form => {
@@ -85,7 +81,7 @@ export function createBudget({ getState, html, button, input, select, intro, mod
     const included = items.filter(item => item.kind === 'included').map(packageItemGross);
     const delta = offer.amount !== null && included.length && included.every(amount => amount !== null) ?
       offer.amount - included.reduce((sum, amount) => sum + amount, 0) : null;
-    modal('Leistungen · ' + offer.vendor,
+    modal('Leistungen · ' + itemTitle(offer),
       '<p>Paketpreis ' + money(offer.amount) + ' · Bekannter Budgetbetrag ' + money(packageTotal(offer)) + '</p>' +
       (delta === null ? '<p class="muted">Einzelsummen sind freiwillig. Sobald alle enthaltenen Leistungen einen Betrag haben, erscheint der Abgleich.</p>' :
         '<p>' + (delta === 0 ? 'Die erfassten Leistungen ergeben den Paketpreis.' : 'Differenz Paketpreis zu erfassten Leistungen: ' + money(delta)) + '</p>') +
@@ -136,11 +132,11 @@ export function createBudget({ getState, html, button, input, select, intro, mod
 
   function invoiceForm(id) {
     const offers = budget().offers;
-    if (!offers.length) throw new Error('Lege zuerst ein Angebot an, damit die Rechnung einem Anbieter zugeordnet werden kann.');
+    if (!offers.length) throw new Error('Lege zuerst einen Budgetposten für die Rechnung an.');
     const invoice = budget().invoices.find(i => i.id === id) ??
       { id: tempId(), offer: offers[0].id, title: '', amount: null, due: '', document: '' };
     modal(id ? 'Rechnung bearbeiten' : 'Rechnung erfassen',
-      select('Angebot', 'offer', Object.fromEntries(offers.map(o => [o.id, o.vendor + ' · ' + o.category])), invoice.offer) +
+      select('Budgetposten', 'offer', Object.fromEntries(offers.map(o => [o.id, itemTitle(o)])), invoice.offer) +
       input('Bezeichnung', 'title', invoice.title, 'text', 'required maxlength="160"') +
       amount('Für diese Rechnung fälliger Betrag (€)', invoice.amount) +
       '<p class="muted">Bei einer Schlussrechnung, die eine separat erfasste Anzahlung bereits abzieht, nur die verbleibende Restforderung eintragen.</p>' +
@@ -176,41 +172,35 @@ export function createBudget({ getState, html, button, input, select, intro, mod
     }), 'Löschen');
   }
 
-  const categories = () => [...new Set(budget().offers.map(o => o.category))].sort((a, b) => a.localeCompare(b, 'de-AT'));
-
   function view() {
     const data = budget();
     const values = totals(data);
     const target = data.target;
-    const stats = [['Budgetziel', target], ['Beauftragt (bekannt)', values.booked],
-      ['In Rechnung gestellt', values.invoiced], ['Bezahlt', values.paid], ['Offene Rechnungen', values.open]];
+    const stats = [['Budgetziel', target], ['Eingeplant', values.booked]];
     if (target !== null) stats.splice(2, 0, ['Budgetziel minus bekannte Aufträge', target - values.booked]);
-    const choices = categories();
-    const current = choices.includes(category) ? category : choices[0];
-    const offers = data.offers.filter(o => o.category === current);
+    const offers = data.offers;
     const invoices = [...data.invoices].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
-    return intro('Angebote & Budget', 'Leistungen vergleichen, Beauftragungen festhalten und Zahlungen nachverfolgen.') +
+    return intro('Budget', 'Budgetposten erfassen und passende Dokumente verknüpfen.') +
       '<div class="bar">' + button('Budgetziel bearbeiten', 'budget-target') + '<div class="actions">' +
-      button('Rechnung erfassen', 'budget-invoice') + button('Angebot erfassen', 'budget-offer', 'primary') + '</div></div>' +
+      '<a class="button" href="#documents">Dokumente</a>' + button('Budgetposten erfassen', 'budget-offer', 'primary') + '</div></div>' +
       '<div class="stats budget-stats">' + stats.map(([label, value]) => '<div class="card stat"><span class="muted">' +
         label + '</span><strong>' + (value === null ? 'Nicht gesetzt' : money(value)) + '</strong></div>').join('') + '</div>' +
-      (values.unknown ? '<p class="muted">' + values.unknown + ' beauftragte Angebote haben noch keinen Gesamtpreis.</p>' : '') +
-      '<section class="card budget-section"><div class="bar"><h2>Angebotsvergleich</h2>' +
-      (choices.length ? select('Kategorie', 'budget-category', Object.fromEntries(choices.map(c => [c, c])), current) : '') +
-      '</div>' + (offers.length ? '<div class="table-scroll"><table class="offer-table" role="table"><caption class="sr-only">Angebote der ausgewählten Kategorie</caption>' +
-        '<thead role="rowgroup"><tr role="row">' + offerColumns.map(label => '<th scope="col" role="columnheader">' + label + '</th>').join('') +
-        '</tr></thead><tbody role="rowgroup">' +
-        offers.map(o => '<tr role="row"><th scope="row" role="rowheader">' + html(o.vendor) + '<div class="actions">' + button('Bearbeiten', 'budget-offer:' + o.id) +
-          button('Löschen', 'budget-offer-delete:' + o.id) + offerDocuments(o).map(docButton).join('') + '</div></th>' +
-          offerCell(1, money(o.amount) + (packageTotal(o) !== o.amount ? '<small class="muted">Mit Zusatzkosten: ' + money(packageTotal(o)) + '</small>' : '')) +
-          offerCell(2, html(o.basis || 'Offen')) + offerCell(3, html(o.scope || '') +
-            button(o.items?.length ? 'Leistungen (' + o.items.length + ')' : 'Paket aufschlüsseln', 'budget-package:' + o.id)) +
-          offerCell(4, html(o.extras || 'Offen')) + offerCell(5, (o.booked ? '<span class="pill">Beauftragt</span>' : 'Zur Auswahl') +
-          (o.note ? '<p>' + html(o.note) + '</p>' : '')) + '</tr>').join('') + '</tbody></table></div>' :
-        '<p class="muted">Noch keine Angebote erfasst. Originale kannst du unter <a href="#documents">Dokumente</a> hochladen und danach verknüpfen.</p>') + '</section>' +
-      '<section class="card budget-section stack"><h2>Rechnungen und Zahlungen</h2>' + (invoices.length ? invoices.map(i => {
+      (values.unknown ? '<p class="muted">Eingeplante Posten mit offenen Beträgen: ' + values.unknown + '</p>' : '') +
+      '<section class="card budget-section stack"><h2>Budgetposten</h2>' + (offers.length ? offers.map(o =>
+        '<article class="row"><div><h3>' + html(itemTitle(o)) + '</h3>' +
+        (o.booked ? '' : '<small class="muted">Nicht eingerechnet</small>') +
+        '<div class="actions">' + offerDocuments(o).map(docButton).join('') + '</div></div>' +
+        '<strong>' + money(packageTotal(o)) + '</strong><div class="actions">' +
+        button('Bearbeiten', 'budget-offer:' + o.id) + '</div>' +
+        '<details><summary>Mehr</summary><div class="actions">' +
+        button(o.items?.length ? 'Leistungen (' + o.items.length + ')' : 'Leistungen erfassen', 'budget-package:' + o.id) +
+        button('Löschen', 'budget-offer-delete:' + o.id) + '</div></details></article>').join('') :
+        '<p class="muted">Noch keine Budgetposten erfasst.</p>') + '</section>' +
+      '<details class="card budget-section"><summary>Rechnungen und Zahlungen' +
+      (invoices.length ? ' · ' + money(values.open) + ' offen' : '') + '</summary><div class="stack">' +
+      button('Rechnung erfassen', 'budget-invoice') + (invoices.length ? invoices.map(i => {
         const open = invoiceBalance(i, data.payments);
-        const vendor = data.offers.find(o => o.id === i.offer).vendor;
+        const vendor = itemTitle(data.offers.find(o => o.id === i.offer));
         const payments = data.payments.filter(p => p.invoice === i.id);
         return '<article class="seat-area stack"><div class="bar"><div><h3>' + html(i.title) + '</h3><span class="muted">' +
           html(vendor) + (i.due ? ' · fällig ' + todayFormat(i.due) : '') +
@@ -221,11 +211,11 @@ export function createBudget({ getState, html, button, input, select, intro, mod
           payments.map(p => '<div class="row"><div>' + todayFormat(p.date) + ' · ' + money(p.amount) + '</div>' +
             button('Zahlung bearbeiten', 'budget-payment-edit:' + p.id) + button('Zahlung löschen', 'budget-payment-delete:' + p.id) + '</div>').join('') +
           '</article>';
-      }).join('') : '<p class="muted">Noch keine Rechnungen erfasst.</p>') + '</section>';
+      }).join('') : '<p class="muted">Noch keine Rechnungen erfasst.</p>') + '</div></details>';
   }
 
   return {
-    view, selectCategory: name => { category = name; render(); },
+    view,
     actions: {
       'budget-target': () => modal('Budgetziel bearbeiten', amount('Gesamtbudget (€; optional)', budget().target, true),
         form => change(next => { next.target = eurosToCents(form.get('amount'), true); })),
@@ -234,7 +224,7 @@ export function createBudget({ getState, html, button, input, select, intro, mod
       'budget-new-from-doc': fromDialog(id => offerForm(null, id)), 'budget-package': packageForm,
       'budget-open-package': fromDialog(packageForm), 'budget-package-item': fromDialog(packageItem),
       'budget-payment-edit': id => paymentForm(budget().payments.find(p => p.id === id).invoice, id),
-      'budget-offer-delete': id => remove('offers', id, budget().offers.find(o => o.id === id).vendor),
+      'budget-offer-delete': id => remove('offers', id, itemTitle(budget().offers.find(o => o.id === id))),
       'budget-invoice-delete': id => remove('invoices', id, budget().invoices.find(i => i.id === id).title),
       'budget-payment-delete': id => remove('payments', id, 'Zahlung'),
     },

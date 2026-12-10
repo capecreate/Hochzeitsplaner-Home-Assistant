@@ -106,7 +106,8 @@ export function validate(state) {
   const budget = Object.hasOwn(state, 'budget') ? state.budget : { target: null, offers: [], invoices: [], payments: [] };
   const doc = x => x === '' || state.documents.some(d => d.id === x);
   if (!budget || !(budget.target === null || cents(budget.target)) ||
-      !unique(budget.offers, o => field(o.vendor, 120) && field(o.category, 100) &&
+      !unique(budget.offers, o => (o.title === undefined ? field(o.vendor, 120) && field(o.category, 100) :
+        field(o.title, 160) && string(o.vendor, 120) && string(o.category, 100)) &&
         string(o.scope, 500) && string(o.basis, 160) && string(o.extras, 500) && string(o.note, 500) &&
         (o.amount === null || cents(o.amount)) && typeof o.booked === 'boolean' && doc(o.document) &&
         (o.documents === undefined || (Array.isArray(o.documents) && new Set(o.documents).size === o.documents.length &&

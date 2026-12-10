@@ -25,7 +25,7 @@ const status = document.querySelector('#status');
 const navToggle = document.querySelector('.nav-toggle');
 const sidebar = document.querySelector('.sidebar');
 const skipLink = document.querySelector('.skip-link');
-const pages = { overview: 'Heute', planning: 'Planung', guests: 'Gäste', seating: 'Sitzplanung', schedule: 'Tagesablauf', 'wedding-day': 'Hochzeitstag', contacts: 'Kontaktblatt', setup: 'Deko & Aufbau', tasks: 'Checkliste', documents: 'Dokumente', budget: 'Angebote & Budget', designs: 'Gestaltung', settings: 'Einstellungen' };
+const pages = { overview: 'Heute', planning: 'Planung', guests: 'Gäste', seating: 'Sitzplanung', schedule: 'Tagesablauf', 'wedding-day': 'Hochzeitstag', contacts: 'Kontaktblatt', setup: 'Deko & Aufbau', tasks: 'Checkliste', documents: 'Dokumente', budget: 'Budget', designs: 'Gestaltung', settings: 'Einstellungen' };
 const planningPages = ['tasks', 'budget', 'documents', 'wedding-day', 'schedule', 'contacts', 'setup'];
 const guestPages = ['guests', 'seating'];
 const groups = { day: 'Tagesgast', evening: 'Abendgast' };
@@ -97,7 +97,7 @@ const undoStack = [];
 let pointerEdit;
 let fieldEdit;
 const seating = createSeating({ getState: () => state, html, button, input, select, intro, modal, save, update, render, print: printSheet, board });
-const budget = createBudget({ getState: () => state, html, button, input, select, intro, modal, save, update, render, todayFormat });
+const budget = createBudget({ getState: () => state, html, button, input, select, intro, modal, save, update, todayFormat });
 const schedule = createSchedule({ getState: () => state, html, button, input, intro, modal, save, update, remove, print: printSheet, todayFormat });
 const weddingDay = createWeddingDay({ getState: () => state, html, button, input, select, intro, modal, save, print: printSheet, todayFormat });
 const prep = createEventPrep({ getState: () => state, html, button, input, intro, modal, save, update, remove, print: printSheet, todayFormat, render });
@@ -365,7 +365,8 @@ function taskSuggestions(only) {
 
 function documents() {
   return intro('Dokumente', 'Angebote, Verträge, Rechnungen und fertige Entwürfe lokal ablegen.') +
-    '<section class="card"><div class="bar"><h2>Ablage</h2>' + button('Dokument hinzufügen', 'upload', 'primary') + '</div>' +
+    '<section class="card"><div class="bar"><h2>Ablage</h2><div class="actions"><a class="button" href="#budget">Zum Budget</a>' +
+    button('Dokument hinzufügen', 'upload', 'primary') + '</div></div>' +
     (state.documents.length ? state.documents.map(d => '<div class="row"><div><strong>' + html(d.name) + '</strong></div>' +
       button('Öffnen und zuordnen', 'budget-document:' + d.id) + button('Herunterladen', 'download:' + d.id) +
       button('Löschen', 'del-doc:' + d.id) + '</div>').join('') : '<p class="muted">Noch keine Dokumente abgelegt.</p>') + '</section>';
@@ -770,7 +771,9 @@ const actions = {
   upload: () => modal('Dokument hinzufügen', '<label>Datei (bis 10 MB)<input name="file" type="file" required></label>', async form => {
     const file = form.get('file');
     const data = (await readData(file, 10 * 1024 * 1024)).split(',')[1];
-    await save(next => next.documents.push({ id: uid(), name: file.name, data }));
+    const id = uid();
+    await save(next => next.documents.push({ id, name: file.name, data }));
+    return () => budget.actions['budget-document'](id);
   }),
   download: id => {
     const doc = state.documents.find(d => d.id === id);
@@ -1102,7 +1105,6 @@ main.addEventListener('change', async event => {
     responseFilter = target.value;
     document.querySelector('#guest-rows').innerHTML = guestRows();
   } else if (target.name === 'seating-plan') seating.selectPlan(target.value);
-  else if (target.name === 'budget-category') budget.selectCategory(target.value);
   else if (target.name === 'guest-group') {
     group = target.value;
     document.querySelector('#guest-rows').innerHTML = guestRows();
