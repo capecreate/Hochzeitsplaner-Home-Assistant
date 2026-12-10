@@ -4,5 +4,6 @@
 !guest-service.mjs
 !state.mjs
 !sample.mjs
+!pdf-export.mjs
 !public/
 !public/**
