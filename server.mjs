@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { initialState, validate } from './state.mjs';
 import { sampleState } from './sample.mjs';
 import { makeGuestService, newGuestLink } from './guest-service.mjs';
-import { pdfDocument, renderPdf } from './pdf-export.mjs';
+import { pdfDocument, renderPdf, stopPdfRenderer, warmPdfRenderer } from './pdf-export.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -85,8 +85,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
         if (!sameOrigin() || req.headers['content-type'] !== 'application/json') return res.writeHead(403).end();
         const error = (code, message) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
           .end(JSON.stringify({ error: message }));
-        if (exportingPdf) return error(429, 'Ein PDF wird bereits erstellt. Versuche es gleich erneut.');
-        exportingPdf = true;
+        let ownsExport = false;
         try {
           const chunks = [];
           let size = 0;
@@ -99,6 +98,8 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
           try { input = JSON.parse(Buffer.concat(chunks).toString()); }
           catch { return error(400, 'Ungültige PDF-Ausgabe.'); }
           if (!input || typeof input !== 'object') return error(400, 'Ungültige PDF-Ausgabe.');
+          if (exportingPdf) return error(429, 'Ein PDF wird bereits erstellt. Warte auf die erste Ausgabe.');
+          exportingPdf = ownsExport = true;
           const pdf = await renderPdf(await pdfDocument(input));
           return res.writeHead(200, {
             'Content-Type': 'application/pdf', 'Content-Length': pdf.length,
@@ -108,7 +109,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
           if (reason.status === 400) return error(400, reason.message);
           console.error('PDF-Export · ' + (reason.code ?? reason.message));
           return error(503, 'Das PDF konnte nicht erstellt werden. Versuche es erneut oder prüfe das App-Protokoll.');
-        } finally { exportingPdf = false; }
+        } finally { if (ownsExport) exportingPdf = false; }
       }
       if (req.method === 'POST' && req.url === '/api/guest-link') {
         if (!sameOrigin()) return res.writeHead(403).end();
@@ -153,6 +154,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
     }
   });
   server.guestService = () => makeGuestService(() => state, changeState);
+  server.once('close', stopPdfRenderer);
   return server;
 }
 
@@ -162,6 +164,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const server = await makeServer(data, { ingress });
   server.listen(Number(process.env.PORT ?? 4321), ingress ? '0.0.0.0' : '127.0.0.1', () => {
     console.log('Hochzeitsplaner: http://127.0.0.1:' + server.address().port);
+    warmPdfRenderer();
   });
   if (process.env.WEDDING_GUEST_PORT) server.guestService().listen(Number(process.env.WEDDING_GUEST_PORT), ingress ? '0.0.0.0' : '127.0.0.1');
 }

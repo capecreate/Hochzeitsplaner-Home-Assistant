@@ -145,7 +145,9 @@ function modal(title, fields, submit, label = 'Speichern') {
     event.preventDefault();
     const form = event.currentTarget;
     const submitButton = form.querySelector('button.primary');
+    if (submitButton.disabled) return;
     submitButton.disabled = true;
+    if (label === 'PDF speichern') submitButton.textContent = 'PDF wird erstellt …';
     try {
       const afterClose = await submit(new FormData(form));
       dialog.close();
@@ -153,7 +155,7 @@ function modal(title, fields, submit, label = 'Speichern') {
       if (typeof afterClose === 'function') await afterClose();
     }
     catch (error) { form.querySelector('[role=alert]').textContent = error.message; }
-    finally { submitButton.disabled = false; }
+    finally { submitButton.disabled = false; submitButton.textContent = label; }
   };
   dialog.showModal();
 }
@@ -654,6 +656,10 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
   const response = await api('pdf', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wedding-Request': '1' },
     body: JSON.stringify({ content: markup, size, margin }),
+    signal: AbortSignal.timeout(12000),
+  }).catch(error => {
+    if (error.name === 'TimeoutError') throw new Error('Der PDF-Server antwortet nicht. Versuche es erneut.');
+    throw error;
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));

@@ -50,7 +50,7 @@ export async function pdfDocument({ content, size, margin } = {}) {
     '<body><div id="print-area">' + parts.join('') + '</div></body></html>';
 }
 
-export async function renderPdf(markup) {
+async function startBrowser() {
   const directory = await mkdtemp(join(tmpdir(), 'wedding-pdf-'));
   const executable = process.env.WEDDING_CHROMIUM || (process.platform === 'win32' ?
     'C:/Program Files/Google/Chrome/Application/chrome.exe' : 'chromium-headless-shell');
@@ -72,7 +72,16 @@ export async function renderPdf(markup) {
     for (const { reject } of pending.values()) reject(failure);
     pending.clear();
   };
-  const closed = new Promise(resolve => browser.once('close', resolve));
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    fail(new Error('PDF-Modul beendet.'));
+    browser.kill('SIGKILL');
+    sendPipe.destroy();
+    receivePipe.destroy();
+    void rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  };
   browser.once('error', fail);
   browser.once('exit', () => fail(new Error('PDF-Modul beendet.')));
   const [sendPipe, receivePipe] = browser.stdio.slice(3);
@@ -82,7 +91,9 @@ export async function renderPdf(markup) {
   receivePipe.on('data', chunk => {
     buffer += chunk;
     for (let boundary; (boundary = buffer.indexOf('\0')) >= 0;) {
-      const message = JSON.parse(buffer.slice(0, boundary));
+      let message;
+      try { message = JSON.parse(buffer.slice(0, boundary)); }
+      catch (error) { fail(error); stop(); return; }
       buffer = buffer.slice(boundary + 1);
       const task = pending.get(message.id);
       if (!task) continue;
@@ -97,11 +108,55 @@ export async function renderPdf(markup) {
     pending.set(id, { resolve, reject, method });
     sendPipe.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
   });
-  const timeout = setTimeout(() => fail(new Error('Zeitlimit bei der PDF-Erstellung.')), 25000);
+  return { command, fail, stop, get failed() { return Boolean(failure); } };
+}
+
+let browserTask;
+let idle;
+let newest;
+
+const worker = () => browserTask ??= startBrowser();
+
+export function warmPdfRenderer() {
+  void worker().then(() => scheduleIdle()).catch(() => { browserTask = undefined; });
+}
+
+export function stopPdfRenderer() {
+  clearTimeout(idle);
+  const current = browserTask;
+  browserTask = undefined;
+  newest = undefined;
+  void current?.then(browser => browser.stop()).catch(() => {});
+}
+
+function scheduleIdle() {
+  clearTimeout(idle);
+  if (!browserTask) return;
+  idle = setTimeout(stopPdfRenderer, 90000);
+  idle.unref();
+}
+
+export async function renderPdf(markup) {
+  if (newest?.markup === markup) return newest.pdf;
+  clearTimeout(idle);
+  const current = worker();
+  let browser;
+  let targetId;
+  let stage = 'Browser starten';
+  const timeout = setTimeout(() => {
+    browser?.fail(new Error('PDF-Zeitlimit · ' + stage));
+    browser?.stop();
+  }, 7000);
   try {
-    const { targetId } = await command('Target.createTarget', { url: 'about:blank' });
+    browser = await current;
+    if (browser.failed) throw new Error('PDF-Browser nicht verfügbar.');
+    const { command } = browser;
+    ({ targetId } = await command('Target.createTarget', { url: 'about:blank' }));
     const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
-    const send = (method, params) => command(method, params, sessionId);
+    const send = (method, params) => {
+      stage = method;
+      return command(method, params, sessionId);
+    };
     await send('Network.enable');
     await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'file://*', 'ws://*', 'wss://*'] });
     const { frameTree } = await send('Page.getFrameTree');
@@ -112,11 +167,18 @@ export async function renderPdf(markup) {
     });
     if (ready.result?.value !== true) throw new Error('Druckbilder konnten nicht geladen werden.');
     const { data } = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
-    return Buffer.from(data, 'base64');
+    const pdf = Buffer.from(data, 'base64');
+    newest = { markup, pdf };
+    return pdf;
+  } catch (error) {
+    if (browserTask === current) browserTask = undefined;
+    browser?.stop();
+    throw error;
   } finally {
     clearTimeout(timeout);
-    browser.kill();
-    await closed;
-    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+    if (targetId && browser && !browser.failed) {
+      void browser.command('Target.closeTarget', { targetId }).catch(() => {});
+    }
+    scheduleIdle();
   }
 }
