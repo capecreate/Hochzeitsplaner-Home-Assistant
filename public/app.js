@@ -655,7 +655,7 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
   const markup = (demo ? '<p class="sample-print">Muster · fiktive Daten</p>' : '') + withEmblem;
   const response = await api('pdf', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wedding-Request': '1' },
-    body: JSON.stringify({ content: markup, size, margin }),
+    body: JSON.stringify({ content: markup, size, margin, filename: (demo ? 'muster-' : '') + filename + '.pdf' }),
     signal: AbortSignal.timeout(12000),
   }).catch(error => {
     if (error.name === 'TimeoutError') throw new Error('Der PDF-Server antwortet nicht. Versuche es erneut.');
@@ -665,14 +665,13 @@ async function printSheet(content, size, margin = '0', filename = 'hochzeitsplan
     const error = await response.json().catch(() => ({}));
     throw new Error(error.error || 'Das PDF konnte nicht erstellt werden.');
   }
-  if (response.headers.get('Content-Type') !== 'application/pdf') throw new Error('Der Server hat keine PDF-Datei geliefert.');
-  const url = URL.createObjectURL(await response.blob());
+  const { id } = await response.json().catch(() => ({}));
+  if (typeof id !== 'string' || !/^[a-f0-9]{48}$/.test(id)) throw new Error('Der PDF-Link konnte nicht erstellt werden.');
+  const url = new URL('./api/pdf/' + id, import.meta.url);
   return () => {
-    modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + url + '" download="' +
-      html((demo ? 'muster-' : '') + filename + '.pdf') + '">PDF herunterladen</a>' +
-      '<a class="button" href="' + url + '" target="_blank" rel="noopener">PDF öffnen</a></div>' +
-      '<p class="muted">Am iPhone kannst du die geöffnete Datei über Teilen in Dateien sichern.</p>', () => {}, 'Schließen');
-    dialog.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 1500), { once: true });
+    modal('PDF bereit', '<div class="actions"><a class="button primary" href="' + html(url.href + '?download') + '">PDF herunterladen</a>' +
+      '<a class="button" href="' + html(url.href) + '" target="_blank" rel="noopener noreferrer">PDF öffnen</a></div>' +
+      '<p class="muted">Am iPhone kannst du die geöffnete Datei über Teilen in Dateien sichern. Der Link gilt fünf Minuten.</p>', () => {}, 'Schließen');
   };
 }
 

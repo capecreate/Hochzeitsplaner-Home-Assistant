@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,10 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
     return save;
   }
   let exportingPdf = false;
+  const pdfFiles = new Map();
+  const expirePdfs = () => {
+    for (const [id, file] of pdfFiles) if (file.expires <= Date.now()) pdfFiles.delete(id);
+  };
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
@@ -81,6 +86,19 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
       const sameOrigin = () => ingress ? Boolean(/^https?:\/\//.test(req.headers.origin ?? '') &&
         req.headers['x-wedding-request'] === '1' && [undefined, 'same-origin'].includes(req.headers['sec-fetch-site'])) :
         req.headers.origin === 'http://' + host;
+      const pdfLink = /^\/api\/pdf\/([a-f0-9]{48})$/.exec(path);
+      if (pdfLink && ['GET', 'HEAD'].includes(req.method)) {
+        expirePdfs();
+        const file = pdfFiles.get(pdfLink[1]);
+        if (!file) return res.writeHead(404).end();
+        const mode = new URLSearchParams(req.url.split('?')[1]).has('download') ? 'attachment' : 'inline';
+        const headers = {
+          'Content-Type': 'application/pdf', 'Content-Length': file.data.length,
+          'Content-Disposition': mode + '; filename="' + file.filename + '"',
+          'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+        };
+        return res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : file.data);
+      }
       if (path === '/api/pdf' && req.method === 'POST') {
         if (!sameOrigin() || req.headers['content-type'] !== 'application/json') return res.writeHead(403).end();
         const error = (code, message) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -101,10 +119,16 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
           if (exportingPdf) return error(429, 'Ein PDF wird bereits erstellt. Warte auf die erste Ausgabe.');
           exportingPdf = ownsExport = true;
           const pdf = await renderPdf(await pdfDocument(input));
-          return res.writeHead(200, {
-            'Content-Type': 'application/pdf', 'Content-Length': pdf.length,
-            'Content-Disposition': 'attachment; filename="hochzeitsplaner.pdf"',
-          }).end(pdf);
+          if (pdf.length > limit) return error(413, 'Die erzeugte PDF-Datei ist zu groß.');
+          expirePdfs();
+          while (pdfFiles.size >= 4) pdfFiles.delete(pdfFiles.keys().next().value);
+          const id = randomBytes(24).toString('hex');
+          const filename = typeof input.filename === 'string' && /^[a-z0-9-]{1,60}\.pdf$/.test(input.filename) ?
+            input.filename : 'hochzeitsplaner.pdf';
+          const expires = Date.now() + 5 * 60 * 1000;
+          pdfFiles.set(id, { data: pdf, filename, expires });
+          setTimeout(() => pdfFiles.delete(id), 5 * 60 * 1000).unref();
+          return res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ id }));
         } catch (reason) {
           if (reason.status === 400) return error(400, reason.message);
           console.error('PDF-Export · ' + (reason.code ?? reason.message));
@@ -154,7 +178,7 @@ export async function makeServer(dataDir, { ingress = false } = {}) {
     }
   });
   server.guestService = () => makeGuestService(() => state, changeState);
-  server.once('close', stopPdfRenderer);
+  server.once('close', () => { pdfFiles.clear(); stopPdfRenderer(); });
   return server;
 }
 
